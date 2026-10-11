@@ -1,14 +1,16 @@
 use std::env;
 
+use env_logger::{Builder, Env};
+
 use crate::{
     analyzer::Analyzer,
-    cg::Memory,
+    // cg::Memory,
     parser::Parser,
     util::{overwrite_file, read_file},
 };
 
 pub mod analyzer;
-mod cg;
+// mod cg;
 mod lexer;
 mod mir;
 pub mod parser;
@@ -24,16 +26,15 @@ pub mod util;
 // }
 
 fn main() {
+    #[cfg(not(is_release))]
+    let default_level = "trace";
+
+    #[cfg(is_release)]
+    let default_level = "error";
+
+    Builder::from_env(Env::default().default_filter_or(default_level)).init();
+
     let args: Vec<String> = env::args().collect();
-    let line = "let x = {return 5 + 4;};
-    x = 5;
-    let y = x;
-    {
-        let y = x + 5;
-        y;
-    }
-    const z = {y};
-    ";
     let filename = args[1].as_str();
     let content = read_file(filename);
 
@@ -41,9 +42,9 @@ fn main() {
     let node = &mut Box::new(parser.parse());
     let mut analyzer = Analyzer::new();
     analyzer.scope_check(node);
-    let mut cg = Memory::new(analyzer.tables);
-    cg.emit(node);
-    let ins = cg.get_instructions();
+    // let mut cg = Memory::new(analyzer.tables);
+    // cg.emit(node);
+    // let ins = cg.get_instructions();
     let node_struct = format!("Node: {:#?}", node);
 
     let file_splits = filename.split('.');
@@ -62,12 +63,12 @@ fn main() {
     opcode_file.push_str(".z.opcodes");
     match overwrite_file(&node_file, node_struct) {
         Ok(()) => {}
-        Err(e) => panic!("FS Error: {:?}", e),
+        Err(e) => dpanic!("FS Error: {:?}", e),
     }
-    match overwrite_file(&opcode_file, format!("{:#?}", ins)) {
-        Ok(()) => {}
-        Err(e) => panic!("FS Error: {:?}", e),
-    }
+    // match overwrite_file(&opcode_file, format!("{:#?}", ins)) {
+    //     Ok(()) => {}
+    //     Err(e) => panic!("FS Error: {:?}", e),
+    // }
 
     // let mut toknizer = Tokenizer::new(line);
     // println!("token: {:#?}", toknizer.next_token());
