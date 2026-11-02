@@ -10,11 +10,15 @@ use crate::{
     },
     dpanic, dprintln,
     parser::{
-        node::{DataType, Node, SymbolRef},
+        node::{
+            DataType,
+            Node::{self, ReturnExpr},
+            SymbolRef,
+        },
         ops::Operator,
     },
 };
-mod scope;
+pub mod scope;
 pub mod symbol;
 
 pub fn gen_ident_id(ident: &str) -> u32 {
@@ -41,7 +45,7 @@ pub fn gen_ident_id(ident: &str) -> u32 {
 }
 
 pub struct Analyzer<'a> {
-    scopes: ScopeList<'a>,
+    pub scopes: ScopeList<'a>,
     pub tables: Vec<Rc<RefCell<SymbolTable<'a>>>>,
 }
 impl<'a> Analyzer<'a> {
@@ -82,6 +86,7 @@ impl<'a> Analyzer<'a> {
                 ..
             } => {
                 let mut ty: Option<SymbolType> = None;
+                let mut last_node: &mut Box<Node<'a>>;
                 let table: Rc<RefCell<SymbolTable<'a>>>;
                 if !*is_body {
                     table = Rc::new(RefCell::new(HashMap::new()));
@@ -92,9 +97,15 @@ impl<'a> Analyzer<'a> {
                 } else {
                     *depth = Some(self.tables.len() - 1);
                 }
-                for stmt in statements {
+                for stmt in statements.iter_mut() {
                     ty = self.scope_check(stmt);
                 }
+                last_node = statements.iter_mut().last()?;
+                ty = match &**last_node {
+                    Node::ReturnExpr { .. } => ty,
+                    Node::Block { .. } => self.scope_check(last_node),
+                    _ => None,
+                };
                 self.scopes.pop();
                 self.tables.pop();
                 ty
@@ -121,6 +132,7 @@ impl<'a> Analyzer<'a> {
                     }
                     _ => {
                         self.scopes.declare(&ident, ty, depth, immutable);
+                        decl.r = Some(SymbolRef::new(id, depth))
                     }
                 }
                 None
@@ -150,6 +162,7 @@ impl<'a> Analyzer<'a> {
                     }
                     _ => {
                         scopes.declare(ident, ty.clone(), depth, true);
+                        decl.r = Some(SymbolRef::new(id, depth))
                     }
                 }
                 None
@@ -160,7 +173,7 @@ impl<'a> Analyzer<'a> {
                 match scope.lookup(&id) {
                     Some(ScopeRes::Local(a)) | Some(ScopeRes::Outer(a)) => {
                         let sym = a.borrow();
-                        dprintln!("Found: {:#?}", sym);
+                        // dprintln!("Found: {:#?}", sym);
                         *r = Some(SymbolRef::new(id, sym.depth().clone()));
                         let _ty = sym.get_type();
                         *ty = DataType::from_symbol(_ty.clone());
@@ -169,7 +182,6 @@ impl<'a> Analyzer<'a> {
                     None => dpanic!(info, "Undeclared Variable '{}'", name), //panic!(" on line {}", name, info.line),
                 }
             }
-            // TODO: Rewrite this
             Node::IntLit { ty, .. } => SymbolType::from_datatype(Some(*ty)),
             Node::FloatLit { ty, .. } => SymbolType::from_datatype(Some(*ty)),
             Node::BooleanLit { .. } => Some(SymbolType::Boolean),
@@ -381,9 +393,11 @@ impl<'a> Analyzer<'a> {
                             ),
                         };
                         if ret_ty.clone() != actual_ret_ty {
-                            panic!(
+                            dpanic!(
+                                info,
                                 "Function return type '{:#?}' should match actual returned type '{:#?}'",
-                                ret_ty, actual_ret_ty
+                                ret_ty,
+                                actual_ret_ty
                             )
                         }
                         Some(ty)

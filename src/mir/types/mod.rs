@@ -1,97 +1,68 @@
+use std::collections::HashMap;
+
 use crate::{
     analyzer::symbol::SymbolTable,
+    dpanic,
     mir::types::{
-        control::{Function, Module},
-        dtypes::Literal,
-        ins::{Op, Operand},
+        body::Fun,
+        structs::{BlockId, FnId, Operand, Ty},
     },
     parser::node::Node,
 };
 
-mod block;
-mod control;
-pub mod decls;
-mod dtypes;
-mod ins;
+// mod block;
+pub mod body;
+pub mod structs;
 
-pub struct MirBuilder<'node, 'fn_name, 'decl> {
+pub struct MirBuilder<'node, 'decl, 'f> {
     root: &'node Box<Node<'decl>>,
     tables: Vec<SymbolTable<'decl>>,
-    funcs: Vec<Function<'fn_name>>,
+    funcs: Vec<Fun<'f>>,
+    blocks: Vec<Node<'decl>>,
+    fun_tables: HashMap<FnId, BlockId>,
 }
 
-impl<'node, 'fn_name, 'decl> MirBuilder<'node, 'fn_name, 'decl> {
+impl<'node, 'decl, 'f> MirBuilder<'node, 'decl, 'f> {
     pub fn new(root: &'node Box<Node<'decl>>, tables: Vec<SymbolTable<'decl>>) -> Self {
         Self {
             root,
             tables,
             funcs: vec![],
+            blocks: vec![],
+            fun_tables: HashMap::new(),
+        }
+    }
+    pub fn flatten(&mut self, node: &mut Box<Node<'decl>>) {
+        match &mut *(*node) {
+            Node::FunctionDecl {
+                decl,
+                compile_params,
+                runtime_params,
+                block,
+                ..
+            } => {
+                let fun =
+                    Fun::new_args(Some(decl.ident.to_string()), compile_params, runtime_params);
+                self.funcs.push(fun);
+                self.blocks.push((&**block).clone());
+                let fn_id = self.funcs.len() as FnId;
+                let block_id = self.blocks.len() as BlockId;
+                self.fun_tables.insert(fn_id, block_id);
+            }
+            Node::Block { statements, .. } | Node::Program { statements, .. } => {
+                for stmt in statements {
+                    self.flatten(stmt);
+                }
+            }
+            _ => {}
         }
     }
     pub fn build(&mut self) {}
     // TODO: See if this needs to reutrn Operand or store variables directly
     fn emit(&mut self, node: Box<Node<'node>>) -> Option<Operand> {
         match *node {
-            Node::Ref(id, _) => Some(Operand::Ref(id)),
-            Node::IntegerLit { v, .. } => Some(Operand::Lit(Literal::I32(v as i32))),
-            Node::FloatLit { v, .. } => Some(Operand::Lit(Literal::F32(v as f32))),
-            Node::BooleanLit { v, .. } => Some(Operand::Lit(Literal::Boolean(v))),
             Node::Dynamic => None,
-            Node::IdentExpr { name, r, ty, info } => {
-                let re = r.unwrap();
-                self.emit(re)
-            }
-            // TODO: Determine how to create new variables to temporary move data
-            Node::UnaryExpr { op, node, .. } => {
-                let ops = Op::from_operator(op);
-            }
-            Node::BinaryExpr {
-                op,
-                left,
-                right,
-                kind,
-                ty,
-                info,
-            } => todo!(),
-            Node::CallExpr {
-                ident,
-                args,
-                kind,
-                info,
-                r,
-            } => todo!(),
-            Node::VarDeclStmt {
-                ident,
-                value,
-                kind,
-                info,
-                r,
-            } => todo!(),
-            Node::AssignStmt {
-                ident,
-                op,
-                value,
-                info,
-                r,
-            } => todo!(),
-            Node::ConstDeclStmt {
-                ident,
-                value,
-                kind,
-                info,
-                r,
-            } => todo!(),
-            Node::ExprStmt { node, info } => todo!(),
-            Node::ReturnExpr { node, info } => todo!(),
-            Node::Block {
-                statements,
-                kind,
-                info,
-                depth,
-                is_body,
-            } => todo!(),
-            Node::Program { statements, kind } => todo!(),
-            Node::Empty => todo!(),
+            _ => dpanic!("SSS"),
         }
     }
 }

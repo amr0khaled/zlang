@@ -1,10 +1,10 @@
-use std::env;
+use std::{cell::RefCell, env, rc::Rc};
 
 use env_logger::{Builder, Env};
 
 use crate::{
     analyzer::Analyzer,
-    // cg::Memory,
+    mir::Mir,
     parser::Parser,
     util::{overwrite_file, read_file},
 };
@@ -39,9 +39,12 @@ fn main() {
     let content = read_file(filename);
 
     let mut parser = Parser::new(&content);
-    let node = &mut Box::new(parser.parse());
+    let mut node = &mut Box::new(parser.parse());
     let mut analyzer = Analyzer::new();
     analyzer.scope_check(node);
+    let mut scopelist = Rc::new(RefCell::new(analyzer.scopes));
+    let mut mir = Mir::new(scopelist);
+    mir.build(&mut node);
     // let mut cg = Memory::new(analyzer.tables);
     // cg.emit(node);
     // let ins = cg.get_instructions();

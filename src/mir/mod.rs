@@ -1,1 +1,141 @@
+use std::{cell::RefCell, collections::HashMap, rc::Rc};
+
+use crate::{
+    analyzer::scope::ScopeList,
+    dprintln,
+    lexer::types::TokenType,
+    mir::types::body::Fun,
+    parser::node::{BoundVar, DataType, Node, NodeDetails},
+};
+
 mod types;
+
+/*
+fn max(_1: i32, _2: i32) -> i32 {
+    let _0: i32;     // return place
+    let _3: i32;     // `result`
+    let _4: bool;    // temporary for `b > a`
+
+    bb0: {
+        _3 = _1;
+        _4 = Gt(_2, _1);
+        switchInt(_4) -> [0: bb2, otherwise: bb1];
+    }
+    bb1: {
+        _3 = _2;
+        goto -> bb2;
+    }
+    bb2: {
+        _0 = _3;
+        return;
+    }
+}
+ */
+pub struct Mir<'a> {
+    fns: Vec<Fun<'a>>,
+    scopelist: Rc<RefCell<ScopeList<'a>>>,
+}
+
+impl<'a> Mir<'a> {
+    pub fn new(scopelist: Rc<RefCell<ScopeList<'a>>>) -> Self {
+        Self {
+            fns: vec![],
+            scopelist,
+        }
+    }
+    pub fn eval_fun(
+        &mut self,
+        parent: Option<String>,
+        flat: &mut HashMap<String, Node<'a>>,
+        node: &Box<Node<'a>>,
+    ) {
+        match &**node {
+            Node::FunctionDecl { decl, block, .. } => {
+                let parent_name = if parent.is_some() {
+                    let mut name = parent.unwrap().clone();
+                    name.push_str("::");
+                    name
+                } else {
+                    String::new()
+                };
+                let mut name = parent_name.clone();
+                name.push_str(decl.ident);
+                dprintln!("SS {}", name);
+                flat.insert(name.clone(), *node.clone());
+                self.eval_fun(Some(name), flat, block);
+            }
+            Node::Block { statements, .. } => {
+                for s in statements {
+                    self.eval_fun(parent.clone(), flat, s)
+                }
+            }
+            _ => {}
+        };
+    }
+    pub fn flatten_fns(&mut self, node: &Box<Node<'a>>) -> HashMap<String, Node<'a>> {
+        let mut flat = HashMap::new();
+        let mut global_exprs = vec![];
+        if let Node::Program { statements, .. } = &**node {
+            for n in statements {
+                match &**n {
+                    Node::FunctionDecl { decl, block, .. } => {
+                        let name = String::from(decl.ident);
+                        flat.insert(name.clone(), *n.clone());
+                        self.eval_fun(Some(name), &mut flat, block);
+                    }
+                    Node::Block { statements, .. } => global_exprs.extend((*statements).clone()),
+                    _ => global_exprs.push((*n).clone()),
+                }
+            }
+        }
+        if global_exprs.len() > 0 {
+            let global_fun = Node::FunctionDecl {
+                decl: BoundVar::new(
+                    "__global",
+                    Some(DataType::Void),
+                    NodeDetails::new(0, 0, TokenType::Function),
+                ),
+                compile_params: vec![],
+                runtime_params: vec![],
+                block: Box::new(Node::Block {
+                    statements: global_exprs,
+                    kind: "",
+                    info: NodeDetails::new(0, 0, TokenType::OpenBracket),
+                    depth: None,
+                    is_body: true,
+                }),
+                kind: "",
+                info: NodeDetails::new(0, 0, TokenType::Function),
+            };
+            flat.insert(String::from("__global"), global_fun);
+        }
+        flat
+    }
+    pub fn build(&mut self, node: &mut Box<Node<'a>>) {
+        let scopes = self.scopelist.clone();
+        let fns;
+        {
+            fns = self.flatten_fns(node)
+        };
+        dprintln!("Funs: {:#?}", fns.keys());
+        let mut _funs = vec![];
+        for (name, fun) in fns {
+            let mut _fun: Fun<'a>;
+            if let Node::FunctionDecl {
+                compile_params,
+                runtime_params,
+                mut block,
+                ..
+            } = fun
+            {
+                if compile_params.len() <= 0 && runtime_params.len() <= 0 {
+                    _fun = Fun::new(Some(name));
+                } else {
+                    _fun = Fun::new_args(Some(name), &compile_params, &runtime_params);
+                }
+                _fun.body.build(&mut block, scopes.clone());
+                _funs.push(_fun);
+            }
+        }
+    }
+}

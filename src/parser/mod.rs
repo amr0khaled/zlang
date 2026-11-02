@@ -117,7 +117,7 @@ impl<'a> Parser<'a> {
             | TokenType::FloatLiteral
             | TokenType::BoolLiteral => self.parse_expr(),
             x if is_unary_operator(x) => self.parse_expr(),
-            TokenType::EOL => {
+            TokenType::EOL | TokenType::SemiColon => {
                 self.next();
                 Node::Empty
             }
@@ -134,7 +134,7 @@ impl<'a> Parser<'a> {
             _info = Some(Node::info(self.peek()));
             TokenType::CloseBracket
         } else {
-            dprintln!("WHAT?: {:?}", self.peek().kind);
+            // dprintln!("WHAT?: {:?}", self.peek().kind);
             self.expect_one_of(&[TokenType::EOL, TokenType::SemiColon, TokenType::EOF])
                 .unwrap()
                 .kind
@@ -202,7 +202,7 @@ impl<'a> Parser<'a> {
         }
         expect!(self, TokenType::OpenParenthese);
         runtime_params = self.parse_params(TokenType::CloseParenthese);
-        dprintln!("PEEK BLOCK: {:?}", self.peek().kind);
+        // dprintln!("PEEK BLOCK: {:?}", self.peek().kind);
         let mut block = self.parse_block();
         if let Node::Block { is_body, .. } = &mut block {
             *is_body = true
@@ -231,6 +231,7 @@ impl<'a> Parser<'a> {
                     self.next();
                 }
                 x if x == condition_token => {}
+
                 _ => {
                     let tok = self.next();
                     let info = Node::info(&tok);
@@ -243,7 +244,7 @@ impl<'a> Parser<'a> {
     }
     fn parse_args(&mut self, condition_token: TokenType) -> Vec<Box<Node<'a>>> {
         let mut args: Vec<Box<Node<'a>>> = vec![];
-        dprintln!("LOOP: {:?} {:?}", self.peek().kind, condition_token);
+        // dprintln!("LOOP: {:?} {:?}", self.peek().kind, condition_token);
         while self.peek().kind != condition_token {
             if self.peek().kind == TokenType::EOF {
                 syntax_error!("Unclosed argument list");
@@ -282,7 +283,7 @@ impl<'a> Parser<'a> {
             let (stmt, end, _info) = self.parse_statement();
             if stmt != Node::Empty {
                 if end != TokenType::SemiColon && self.peek().kind == TokenType::CloseBracket {
-                    dprintln!("NODEEEE: {:?}", stmt);
+                    // dprintln!("NODEEEE: {:?}", stmt);
                     stmts.push(Box::new(Node::ReturnExpr {
                         node: Box::new(stmt),
                         info: _info.unwrap(),
@@ -369,6 +370,11 @@ impl<'a> Parser<'a> {
             }
             x if is_operator(x) => self.parse_expr_from(ident_expr),
             TokenType::SemiColon => ident_expr.unwrap(),
+
+            TokenType::EOL => {
+                self.next();
+                ident_expr.unwrap()
+            }
             x => {
                 let info = Node::info(self.peek());
                 syntax_error!(info, "Unexpected token '{:?}'", x)
@@ -444,7 +450,7 @@ impl<'a> Parser<'a> {
         };
 
         loop {
-            dprintln!("PEEK: {:?}", self.peek().kind);
+            // dprintln!("PEEK: {:?}", self.peek().kind);
             match self.peek().kind {
                 TokenType::Ident
                 | TokenType::IntLiteral
@@ -499,18 +505,18 @@ impl<'a> Parser<'a> {
                     self.next();
                 }
                 _ => {
-                    dprintln!("BREAKING ON: {:?}", self.peek().kind);
+                    // dprintln!("BREAKING ON: {:?}", self.peek().kind);
                     break;
                 }
             };
-            dprintln!("NODES: {:#?}", nodes);
-            dprintln!("OPS: {:#?}", ops);
+            // dprintln!("NODES: {:#?}", nodes);
+            // dprintln!("OPS: {:#?}", ops);
         }
         while let Some((tok, unary)) = ops.pop() {
             combine(&mut nodes, tok, unary, after_op);
         }
         let node = nodes.pop().unwrap();
-        dprintln!("RETURNED: {:?}", node);
+        // dprintln!("RETURNED: {:?}", node);
         node
     }
     fn parse_primary(&mut self) -> Node<'a> {
@@ -542,7 +548,7 @@ impl<'a> Parser<'a> {
         let info = Node::info(&token);
         match token.kind {
             TokenType::IntLiteral => {
-                let v = token.pointer.parse::<i64>().unwrap_or_else(|_| {
+                let v = token.pointer.parse::<i128>().unwrap_or_else(|_| {
                     let info = Node::info(&token);
                     syntax_error!(info, "Invalid integer '{:?}'", token.pointer);
                 });

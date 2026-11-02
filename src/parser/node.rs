@@ -128,15 +128,21 @@ pub struct BoundVar<'a> {
     pub ident: &'a str,
     pub ty: Option<DataType>,
     pub info: NodeDetails,
+    pub r: Option<SymbolRef>,
 }
 
 impl<'a> BoundVar<'a> {
     pub fn new(ident: &'a str, ty: Option<DataType>, info: NodeDetails) -> Self {
-        Self { ident, ty, info }
+        Self {
+            ident,
+            ty,
+            info,
+            r: None,
+        }
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SymbolRef {
     pub id: u32,
     pub depth: usize,
@@ -155,7 +161,7 @@ pub enum Node<'a> {
     DataType(DataType),
     // ===Literal===
     IntLit {
-        v: i64,
+        v: i128,
         size: usize,
         ty: DataType,
         info: NodeDetails,
