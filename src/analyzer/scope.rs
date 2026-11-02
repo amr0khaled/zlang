@@ -12,7 +12,7 @@ pub struct Scope<'a> {
     node: Rc<RefCell<SymbolTable<'a>>>,
     parent: Option<Box<Scope<'a>>>,
 }
-
+#[derive(Debug)]
 pub enum ScopeRes<'a> {
     Local(Rc<RefCell<Symbol<'a>>>),
     Outer(Rc<RefCell<Symbol<'a>>>),

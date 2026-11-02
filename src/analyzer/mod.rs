@@ -79,37 +79,6 @@ impl<'a> Analyzer<'a> {
                 }
                 ty
             }
-            Node::Block {
-                statements,
-                depth,
-                is_body,
-                ..
-            } => {
-                let mut ty: Option<SymbolType> = None;
-                let mut last_node: &mut Box<Node<'a>>;
-                let table: Rc<RefCell<SymbolTable<'a>>>;
-                if !*is_body {
-                    table = Rc::new(RefCell::new(HashMap::new()));
-                    self.tables.push(table.clone());
-                    let local_scope = Box::new(Scope::base(table));
-                    *depth = Some(self.tables.len() - 1);
-                    self.scopes.push(local_scope);
-                } else {
-                    *depth = Some(self.tables.len() - 1);
-                }
-                for stmt in statements.iter_mut() {
-                    ty = self.scope_check(stmt);
-                }
-                last_node = statements.iter_mut().last()?;
-                ty = match &**last_node {
-                    Node::ReturnExpr { .. } => ty,
-                    Node::Block { .. } => self.scope_check(last_node),
-                    _ => None,
-                };
-                self.scopes.pop();
-                self.tables.pop();
-                ty
-            }
             Node::LetDecl {
                 decl, info, value, ..
             } => {
@@ -349,7 +318,7 @@ impl<'a> Analyzer<'a> {
                                 )
                             });
                             _compiler_params.push(ty.clone());
-                            let sym = Symbol::new(param.ident, Some(ty), depth);
+                            let sym = Symbol::new(param.ident, Some(ty), depth - 1);
 
                             table
                                 .borrow_mut()
@@ -363,7 +332,7 @@ impl<'a> Analyzer<'a> {
                                 )
                             });
                             _runtime_params.push(ty.clone());
-                            let sym = Symbol::new(param.ident, Some(ty), depth);
+                            let sym = Symbol::new(param.ident, Some(ty), depth - 1);
 
                             table
                                 .borrow_mut()
@@ -380,9 +349,9 @@ impl<'a> Analyzer<'a> {
                         };
                         self.scopes
                             .declare(&decl.ident, Some(ty.clone()), depth - 1, true);
-
                         let local_scope = Box::new(Scope::base(table.clone()));
                         self.scopes.push(local_scope);
+
                         let actual_ret_ty = match self.scope_check(block) {
                             Some(x) if x.is_literal() => Some(x),
                             None => None,
@@ -403,6 +372,41 @@ impl<'a> Analyzer<'a> {
                         Some(ty)
                     }
                 }
+            }
+            Node::Block {
+                statements,
+                depth,
+                is_body,
+                ..
+            } => {
+                let mut ty: Option<SymbolType> = None;
+                let last_node: Option<&mut Box<Node<'a>>>;
+                let table: Rc<RefCell<SymbolTable<'a>>>;
+                if !*is_body {
+                    table = Rc::new(RefCell::new(HashMap::new()));
+                    self.tables.push(table.clone());
+                    let local_scope = Box::new(Scope::base(table));
+                    *depth = Some(self.tables.len() - 1);
+                    self.scopes.push(local_scope);
+                } else {
+                    *depth = Some(self.tables.len() - 1);
+                }
+                for stmt in statements.iter_mut() {
+                    ty = self.scope_check(stmt);
+                }
+                last_node = statements.iter_mut().last();
+                if last_node.is_some() {
+                    let node = last_node.unwrap();
+                    ty = match &**node {
+                        Node::ReturnExpr { .. } => ty,
+                        Node::Block { .. } => self.scope_check(node),
+                        _ => None,
+                    };
+                }
+                self.scopes.pop();
+
+                // self.tables.pop();
+                ty
             }
             Node::CallExpr {
                 ident,
