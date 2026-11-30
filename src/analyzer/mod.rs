@@ -8,7 +8,7 @@ use crate::{
         },
         symbol::{Symbol, SymbolTable, SymbolType},
     },
-    dpanic,
+    dpanic, dprintln,
     parser::{
         node::{
             DataType,
@@ -47,6 +47,7 @@ pub fn gen_ident_id(ident: &str) -> u32 {
 pub struct Analyzer<'a> {
     pub scopes: ScopeList<'a>,
     pub tables: Vec<Rc<RefCell<SymbolTable<'a>>>>,
+    fn_path: Vec<&'a str>,
 }
 impl<'a> Analyzer<'a> {
     pub fn new() -> Self {
@@ -56,7 +57,11 @@ impl<'a> Analyzer<'a> {
 
         let global_scope = Scope::base(global_table.clone());
         let scopes = ScopeList::new(Box::new(global_scope));
-        Self { scopes, tables }
+        Self {
+            scopes,
+            tables,
+            fn_path: vec![],
+        }
     }
 
     pub fn scope_check(&mut self, node: &mut Box<Node<'a>>) -> Option<SymbolType> {
@@ -295,6 +300,7 @@ impl<'a> Analyzer<'a> {
                 ..
             } => {
                 let id = gen_ident_id(decl.ident);
+                dprintln!("fun id: {} of {}", id, decl.ident);
                 let scope = self.scopes.get();
                 match scope.lookup(&id) {
                     Some(ScopeRes::Local(_)) => {
@@ -328,9 +334,19 @@ impl<'a> Analyzer<'a> {
                             ty: Box::new(ret_ty.clone()),
                         };
                         decl.r = Some(self.scopes.declare(&decl.ident, Some(ty.clone()), true));
+                        let old;
+                        let mangled = if !self.fn_path.is_empty() || decl.ident.contains("::") {
+                            old = decl.ident;
+                            format!("{}::{}", self.fn_path.join("::"), decl.ident)
+                        } else {
+                            old = decl.ident;
+                            decl.ident.to_string()
+                        };
+                        let leaked: &'static str = Box::leak(mangled.into_boxed_str());
+                        decl.ident = leaked;
                         let local_scope = Box::new(Scope::base(table.clone()));
                         self.scopes.push(local_scope, depth);
-
+                        self.fn_path.push(old);
                         let actual_ret_ty = match self.scope_check(block) {
                             Some(x) if x.is_literal() => Some(x),
                             None => None,
@@ -340,6 +356,7 @@ impl<'a> Analyzer<'a> {
                                 info
                             ),
                         };
+                        self.fn_path.pop();
                         if ret_ty.clone() != actual_ret_ty {
                             dpanic!(
                                 info,
@@ -397,8 +414,18 @@ impl<'a> Analyzer<'a> {
                 ..
             } => {
                 let name: &str;
-                if let Node::IdentExpr { name: _name, .. } = &**ident {
+                let mangled;
+                if let Node::IdentExpr { name: _name, .. } = &mut **ident {
+                    mangled = if self.fn_path.is_empty() || _name.contains("::") {
+                        _name.to_string()
+                    } else {
+                        format!("{}::{}", self.fn_path.join("::"), _name)
+                    };
+                    let leaked: &'static str = Box::leak(mangled.into_boxed_str());
                     name = _name;
+                    *_name = leaked;
+                    dprintln!("ident name: {}", _name);
+                    dprintln!("working name: {}", name);
                 } else {
                     dpanic!(
                         info,
@@ -406,7 +433,12 @@ impl<'a> Analyzer<'a> {
                         ident
                     )
                 }
-                let id = gen_ident_id(name);
+                let last_name = match name.rsplit_once("::") {
+                    None => name,
+                    found => found.unwrap().1,
+                };
+                let id = gen_ident_id(last_name);
+                dprintln!("call id: {} of {}", id, last_name);
                 let scope = self.scopes.get();
                 match scope.lookup(&id) {
                     Some(ScopeRes::Local(a)) | Some(ScopeRes::Outer(a)) => {

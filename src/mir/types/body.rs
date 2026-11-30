@@ -25,7 +25,7 @@ impl<'a> Fun<'a> {
         block: Box<Node<'a>>,
         tables: Rc<RefCell<Vec<Rc<RefCell<SymbolTable<'a>>>>>>,
     ) -> Self {
-        dprintln!("Fun: {:?}", decl.ident);
+        // dprintln!("Fun: {:?}", decl.ident);
         let (body, sig) = BodyBuilder::new(block, tables, decl.ty);
         Self {
             name: Some(decl.ident.to_string()),
@@ -40,7 +40,7 @@ impl<'a> Fun<'a> {
         tables: Rc<RefCell<Vec<Rc<RefCell<SymbolTable<'a>>>>>>,
     ) -> Self {
         let (body, sig) = BodyBuilder::new_args(block, tables, args, decl.ty);
-        dprintln!("Fun: {:?}", decl.ident);
+        // dprintln!("Fun: {:?}", decl.ident);
         Self {
             name: Some(decl.ident.to_string()),
             body,
@@ -118,7 +118,7 @@ impl<'a> BodyBuilder<'a> {
         let (mut s, _) = Self::new(block, tables, dt);
         if args.len() > 0 {
             for arg in args {
-                dprintln!("{:?}, ", arg);
+                // dprintln!("{:?}, ", arg);
                 let sym = arg.r.unwrap();
                 let ty = Ty::from_dt(arg.ty.expect("WHY DT ISNOT DETERMINED"));
                 s.get_ty(&sym);
@@ -148,7 +148,7 @@ impl<'a> BodyBuilder<'a> {
         }
     }
     fn eval(&mut self, node: &mut Box<Node<'a>>) -> Option<Rvalue> {
-        dprintln!("eval {:#?}", node);
+        // dprintln!("eval {:#?}", node);
         let v = match &mut **node {
             Node::ReturnExpr { node, .. } => {
                 let rv_op = self.eval(node);
@@ -160,7 +160,7 @@ impl<'a> BodyBuilder<'a> {
                     };
                     let ty = self.get_ty_from_rvalue(&rv);
                     let tmp = self.new_tmp(ty);
-                    dprintln!("FF {:?}", rv.clone());
+                    // dprintln!("FF {:?}", rv.clone());
                     let stmt = Statement::Assign(Operand::Ref(tmp), rv);
                     self.get_block().stmts.push(stmt);
                     Some(tmp)
@@ -254,7 +254,7 @@ impl<'a> BodyBuilder<'a> {
             Node::DataType(..) => dpanic!("This DataType shouldn't happen"),
             Node::Program { .. } => todo!("This Program shouldn't happen"),
         };
-        dprintln!("v {:#?}", v);
+        // dprintln!("v {:#?}", v);
         v
     }
     pub fn eval_decl(&mut self, node: &mut Box<Node<'a>>) -> Option<Rvalue> {
@@ -263,7 +263,7 @@ impl<'a> BodyBuilder<'a> {
                 let sym = decl
                     .r
                     .expect("Unexpected error. how does the variable is not referenced yet?");
-                dprintln!("decl: {:#?}", decl);
+                // dprintln!("decl: {:#?}", decl);
                 let ty = self.get_ty(&sym);
                 let name = if decl.ident.is_empty() {
                     None
@@ -275,7 +275,7 @@ impl<'a> BodyBuilder<'a> {
                 if v.is_none() {
                     dpanic!("Value as NONE !!!! {:#?}", value)
                 }
-                dprintln!("VV {:?}:", v);
+                // dprintln!("VV {:?}:", v);
                 let stmt = Statement::Assign(Operand::Ref(id), v?);
                 self.get_block().stmts.push(stmt);
             }
@@ -293,7 +293,7 @@ impl<'a> BodyBuilder<'a> {
                     };
                     let id = self.bind(sym, ty, _name);
                     let v = self.eval_rhs(value);
-                    dprintln!("VV {:?}:", v);
+                    // dprintln!("VV {:?}:", v);
                     let stmt = Statement::Assign(Operand::Ref(id), v);
                     self.get_block().stmts.push(stmt);
                 }
@@ -309,7 +309,7 @@ impl<'a> BodyBuilder<'a> {
                 let ty = self.get_ty_from_operand(&operand);
                 let tmp = self.new_tmp(ty);
                 let _ref = Operand::Ref(tmp);
-                dprintln!("DDDD {:?}", rv.clone());
+                // dprintln!("DDDD {:?}", rv.clone());
                 self.get_block()
                     .stmts
                     .push(Statement::Assign(_ref.clone(), rv.clone()));
@@ -325,8 +325,8 @@ impl<'a> BodyBuilder<'a> {
             Node::IdentExpr { r, .. } => {
                 let mut id = None;
                 if let Some(re) = r {
-                    dprintln!("Sym: {:#?}", re);
-                    dprintln!("Sym in symtable: {:#?}", self.sym_table.get(re));
+                    // dprintln!("Sym: {:#?}", re);
+                    // dprintln!("Sym in symtable: {:#?}", self.sym_table.get(re));
                     if let Some(d) = self.sym_table.get(re) {
                         id = Some(d);
                     }
@@ -348,8 +348,8 @@ impl<'a> BodyBuilder<'a> {
             | Node::IdentExpr { .. } => Rvalue::Use(self.eval_oper(node)),
             Node::UnaryExpr { op, node, .. } => {
                 let oper = self.eval_oper(node);
-                dprintln!("Op: {:#?} {:#?}", op, oper);
-                dprintln!("FW {:?}", oper.clone());
+                // dprintln!("Op: {:#?} {:#?}", op, oper);
+                // dprintln!("FW {:?}", oper.clone());
                 let v = self.eval_rvalue(Rvalue::UnaryOp(UnOp::from_op(*op), oper));
                 v
             }
@@ -365,17 +365,23 @@ impl<'a> BodyBuilder<'a> {
                     // dprintln!("R CALL {:#?}", ident);
                     let sym =
                         r.expect("Unexpected error. how does the variable is not referenced yet?");
-                    dprintln!("Sym of fun: {:#?}", sym);
+                    // dprintln!("Sym of fun: {:#?}", sym);
                     let ty;
+                    let return_local;
                     {
                         let fn_id = self.fns.as_mut().unwrap().get(&sym);
                         if fn_id.is_none() {
+                            dprintln!("tables {:#?}", self.tables);
                             dpanic!("Function is not declared??")
                         }
-                        let ret_ty = self.sigs.as_mut().unwrap()[*fn_id.unwrap()].clone();
-                        ty = Ty::Fn(Box::new(ret_ty));
+                        let fn_ty = self.sigs.as_mut().unwrap()[*fn_id.unwrap()].clone();
+                        ty = fn_ty.ty;
                     }
-                    let return_local = self.new_tmp(ty);
+                    if ty.is_none() {
+                        return_local = self.new_tmp(Ty::Void);
+                    } else {
+                        return_local = self.new_tmp(ty.clone().unwrap());
+                    }
                     let mut _args = vec![];
                     for arg in args {
                         _args.push(self.eval_oper(arg));

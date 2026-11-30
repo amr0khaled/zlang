@@ -48,50 +48,37 @@ impl<'a> Mir<'a> {
             fns_sig: vec![],
         }
     }
-    pub fn eval_fun(
-        &mut self,
-        parent: Option<String>,
-        flat: &mut HashMap<String, Node<'a>>,
-        node: &Box<Node<'a>>,
-    ) {
+    pub fn eval_fun(&mut self, flat: &mut HashMap<String, Node<'a>>, node: &Box<Node<'a>>) {
         match &**node {
             Node::FunctionDecl { decl, block, .. } => {
-                let parent_name = if parent.is_some() {
-                    let mut name = parent.unwrap().clone();
-                    name.push_str("::");
-                    name
-                } else {
-                    String::new()
-                };
-                let mut name = parent_name.clone();
-                name.push_str(decl.ident);
-                flat.insert(name.clone(), *node.clone());
-                self.eval_fun(Some(name), flat, block);
+                flat.insert(decl.ident.to_string(), (**node).clone());
+                self.eval_fun(flat, block);
             }
             Node::Block { statements, .. } => {
-                for s in statements {
-                    self.eval_fun(parent.clone(), flat, s)
+                for s in statements.iter() {
+                    self.eval_fun(flat, s)
                 }
             }
             _ => {}
         };
     }
-    pub fn flatten_fns(&mut self, node: &Box<Node<'a>>) -> HashMap<String, Node<'a>> {
+    pub fn flatten_fns(&mut self, node: &mut Box<Node<'a>>) -> HashMap<String, Node<'a>> {
         let mut flat = HashMap::new();
         let mut global_exprs = vec![];
-        if let Node::Program { statements, .. } = &**node {
-            for n in statements {
+        if let Node::Program { statements, .. } = &mut **node {
+            for n in statements.iter() {
                 match &**n {
                     Node::FunctionDecl { decl, block, .. } => {
                         let name = String::from(decl.ident);
-                        flat.insert(name.clone(), *n.clone());
-                        self.eval_fun(Some(name), &mut flat, block);
+                        flat.insert(name.clone(), (**n).clone());
+                        self.eval_fun(&mut flat, block);
                     }
                     Node::Block { statements, .. } => global_exprs.extend((*statements).clone()),
                     _ => global_exprs.push((*n).clone()),
                 }
             }
         }
+        // dprintln!("FN: {:?}", flat.keys());
         if global_exprs.len() > 0 {
             let mut decl = BoundVar::new(
                 "__global",
@@ -126,7 +113,6 @@ impl<'a> Mir<'a> {
         let mut _funs: Vec<Fun<'_>> = vec![];
         for (_, fun) in fns {
             let mut _fun: Fun<'a>;
-            dprintln!("FUNSSSS; {:#?}", fun);
             if let Node::FunctionDecl {
                 params,
                 block,
@@ -146,6 +132,7 @@ impl<'a> Mir<'a> {
                 _funs.push(_fun);
             }
         }
+        // dprintln!("fns: {:#?}", self.fns_id);
         for _fn in _funs.iter_mut() {
             _fn.body.build(self.fns_id.clone(), self.fns_sig.clone());
         }
