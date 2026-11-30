@@ -300,9 +300,13 @@ impl Debug for Terminator {
                 .field("otherwise", otherwise)
                 .finish(),
             Self::Call {
-                fun, args, target, ..
+                fun,
+                args,
+                target,
+                dest,
+                ..
             } => {
-                write!(f, "_{} = call {}", target, fun)?;
+                write!(f, "_{} = call {}", dest, fun)?;
                 write!(f, "(")?;
                 let it = args.iter();
                 let len = it.len();
@@ -313,7 +317,8 @@ impl Debug for Terminator {
                         write!(f, "{:?}, ", param)?;
                     }
                 }
-                writeln!(f, ")")
+                writeln!(f, ")")?;
+                writeln!(f, "goto -> bb{}", target)
             }
             Self::Return { target: value } => {
                 writeln!(f, "return _{}", &value.unwrap())
