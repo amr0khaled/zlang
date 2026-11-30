@@ -1,16 +1,7 @@
-use std::{
-    cell::{Ref, RefCell},
-    collections::HashMap,
-    fmt::Debug,
-    mem::MaybeUninit,
-    rc::Rc,
-};
+use std::{cell::RefCell, collections::HashMap, fmt::Debug, rc::Rc};
 
 use crate::{
-    analyzer::{
-        scope::{ScopeList, ScopeRes},
-        symbol::{Symbol, SymbolTable, SymbolType},
-    },
+    analyzer::symbol::SymbolTable,
     dpanic, dprintln,
     mir::types::structs::{
         BasicBlock, BinOp, BlockId, Constant, FnId, FnSig, Literal, LocalDecl, LocalId, Operand,
@@ -44,12 +35,11 @@ impl<'a> Fun<'a> {
     }
     pub fn new_args(
         decl: &BoundVar,
-        compile_args: &Vec<BoundVar>,
-        runtime_args: &Vec<BoundVar>,
+        args: &Vec<BoundVar>,
         block: Box<Node<'a>>,
         tables: Rc<RefCell<Vec<Rc<RefCell<SymbolTable<'a>>>>>>,
     ) -> Self {
-        let (body, sig) = BodyBuilder::new_args(block, tables, compile_args, runtime_args, decl.ty);
+        let (body, sig) = BodyBuilder::new_args(block, tables, args, decl.ty);
         dprintln!("Fun: {:?}", decl.ident);
         Self {
             name: Some(decl.ident.to_string()),
@@ -61,12 +51,11 @@ impl<'a> Fun<'a> {
 impl<'a> Debug for Fun<'a> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "fn {}", self.name.clone().unwrap(),)?;
-        if self.sig.ret_ty.is_some() && self.sig.ret_ty.clone().unwrap() != Ty::Void {
-            write!(f, ": {:?}", self.sig.ret_ty.clone().unwrap())?;
+        if self.sig.ty.is_some() && self.sig.ty.clone().unwrap() != Ty::Void {
+            write!(f, ": {:?}", self.sig.ty.clone().unwrap())?;
         }
-        write!(f, "{:?}", self.sig.compile_params)?;
         write!(f, "(")?;
-        let it = self.sig.runtime_params.iter();
+        let it = self.sig.params.iter();
         let len = it.len();
         for (i, param) in it.enumerate() {
             if i == len - 1 {
@@ -112,7 +101,6 @@ impl<'a> BodyBuilder<'a> {
             },
             FnSig::new(
                 &vec![],
-                &vec![],
                 if dt.is_some() {
                     Some(Ty::from_dt(dt.unwrap()))
                 } else {
@@ -124,21 +112,12 @@ impl<'a> BodyBuilder<'a> {
     pub fn new_args(
         block: Box<Node<'a>>,
         tables: Rc<RefCell<Vec<Rc<RefCell<SymbolTable<'a>>>>>>,
-        compile_args: &Vec<BoundVar>,
-        runtime_args: &Vec<BoundVar>,
+        args: &Vec<BoundVar>,
         dt: Option<DataType>,
     ) -> (Self, FnSig) {
         let (mut s, _) = Self::new(block, tables, dt);
-        if compile_args.len() > 0 {
-            for arg in compile_args {
-                let sym = arg.r.unwrap();
-                let ty = Ty::from_dt(arg.ty.expect("WHY DT IS NOT DETERMINED"));
-                s.get_ty(&sym);
-                s.bind(sym, ty, Some(arg.ident.to_string()));
-            }
-        }
-        if runtime_args.len() > 0 {
-            for arg in runtime_args {
+        if args.len() > 0 {
+            for arg in args {
                 dprintln!("{:?}, ", arg);
                 let sym = arg.r.unwrap();
                 let ty = Ty::from_dt(arg.ty.expect("WHY DT ISNOT DETERMINED"));
@@ -149,8 +128,7 @@ impl<'a> BodyBuilder<'a> {
         (
             s,
             FnSig::new(
-                compile_args,
-                runtime_args,
+                args,
                 if dt.is_some() {
                     Some(Ty::from_dt(dt.unwrap()))
                 } else {
@@ -213,30 +191,25 @@ impl<'a> BodyBuilder<'a> {
             | Node::BinaryExpr { .. }
             | Node::CallExpr { .. } => Some(self.eval_rhs(node)),
             //
-            Node::FunctionDecl {
-                decl,
-                compile_params,
-                runtime_params,
-                ..
-            } => {
+            Node::FunctionDecl { .. } => {
                 // let mut _compile_params = vec![];
-                // let mut _runtime_params = vec![];
+                // let mut _params = vec![];
                 // for arg in compile_params {
                 //     let dt = if arg.ty.is_none() {DataType::Void} else {
                 //         arg.ty.unwrap()
                 //     };
                 //     _compile_params.push(Ty::from_dt(dt));
                 // }
-                // for arg in runtime_params {
+                // for arg in params {
                 //     let dt = if arg.ty.is_none() {DataType::Void} else {
                 //         arg.ty.unwrap()
                 //     };
-                //     _runtime_params.push(Ty::from_dt(dt));
+                //     _params.push(Ty::from_dt(dt));
                 // }
                 // let ty = if decl.ty.is_none() {None} else {
                 //     Some(Ty::from_dt(decl.ty.unwrap()))
                 // };
-                // let sig = FnSig::new(_compile_params, _runtime_params, ty);
+                // let sig = FnSig::new(_compile_params, _params, ty);
                 // self.sym_table
                 None
             }
@@ -387,13 +360,7 @@ impl<'a> BodyBuilder<'a> {
                 let _right = self.eval_oper(right);
                 self.eval_rvalue(Rvalue::BinaryOp(BinOp::from_op(*op), _left, _right))
             }
-            Node::CallExpr {
-                ident,
-                compile_args,
-                runtime_args,
-                r,
-                ..
-            } => {
+            Node::CallExpr { ident, args, r, .. } => {
                 if let Node::IdentExpr { name, .. } = &**ident {
                     // dprintln!("R CALL {:#?}", ident);
                     let sym =
@@ -409,21 +376,16 @@ impl<'a> BodyBuilder<'a> {
                         ty = Ty::Fn(Box::new(ret_ty));
                     }
                     let return_local = self.new_tmp(ty);
-                    let mut _compile_args = vec![];
-                    let mut _runtime_args = vec![];
-                    for arg in compile_args {
-                        _compile_args.push(self.eval_oper(arg));
-                    }
-                    for arg in runtime_args {
-                        _runtime_args.push(self.eval_oper(arg));
+                    let mut _args = vec![];
+                    for arg in args {
+                        _args.push(self.eval_oper(arg));
                     }
                     let block_id = self.blocks.len();
                     let return_block =
                         BasicBlock::new(Some(Terminator::Goto { target: 0 }), block_id);
                     let terminator = Terminator::Call {
                         fun: String::from(*name),
-                        compile_args: _compile_args,
-                        runtime_args: _runtime_args,
+                        args: _args,
                         dest: return_local,
                         target: block_id,
                     };
@@ -478,9 +440,6 @@ impl<'a> BodyBuilder<'a> {
         });
         self.sym_table.insert(sym, local);
         local
-    }
-    fn local_of(&self, sym: SymbolRef) -> LocalId {
-        *self.sym_table.get(&sym).expect("Unresolved symbol")
     }
     fn get_ty(&mut self, sym: &SymbolRef) -> Ty {
         let (_, ty) = self.lookup(&sym.id, &sym.depth);

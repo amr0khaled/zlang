@@ -8,11 +8,11 @@ use crate::{
         },
         symbol::{Symbol, SymbolTable, SymbolType},
     },
-    dpanic, dprintln,
+    dpanic,
     parser::{
         node::{
             DataType,
-            Node::{self, ReturnExpr},
+            Node::{self},
             SymbolRef,
         },
         ops::Operator,
@@ -85,7 +85,6 @@ impl<'a> Analyzer<'a> {
                 let immutable = false;
                 let ident = decl.ident;
                 let id = gen_ident_id(ident);
-                let depth = self.tables.len() - 1;
                 let ty = self.scope_check(value);
                 let decl_ty = SymbolType::from_datatype(decl.ty);
                 if ty.is_some() && decl_ty.is_some() && ty != decl_ty {
@@ -111,7 +110,6 @@ impl<'a> Analyzer<'a> {
             } => {
                 let ident = decl.ident;
                 let id = gen_ident_id(ident);
-                let depth = self.tables.len() - 1;
                 let ty = &self.scope_check(value);
                 let decl_ty = SymbolType::from_datatype(decl.ty);
                 if ty.is_none() || !ty.as_ref().unwrap().clone().is_initialized() {
@@ -291,8 +289,7 @@ impl<'a> Analyzer<'a> {
             // ### Function
             Node::FunctionDecl {
                 decl,
-                compile_params,
-                runtime_params,
+                params,
                 block,
                 info,
                 ..
@@ -307,30 +304,15 @@ impl<'a> Analyzer<'a> {
                         let table = Rc::new(RefCell::new(HashMap::new()));
                         self.tables.push(table.clone());
                         let depth = self.tables.len() - 1;
-                        let mut _compiler_params = vec![];
-                        let mut _runtime_params = vec![];
-                        for param in compile_params {
+                        let mut _params = vec![];
+                        for param in params {
                             let ty = SymbolType::from_datatype(param.ty).unwrap_or_else(|| {
                                 dpanic!(
                                     info,
                                     "Either type wasn't explicitly type or unsupported type"
                                 )
                             });
-                            _compiler_params.push(ty.clone());
-                            let sym = Symbol::new(param.ident, Some(ty), depth);
-
-                            table
-                                .borrow_mut()
-                                .insert(sym.get_id().clone(), Rc::new(RefCell::new(sym)));
-                        }
-                        for param in runtime_params {
-                            let ty = SymbolType::from_datatype(param.ty).unwrap_or_else(|| {
-                                dpanic!(
-                                    info,
-                                    "Either type wasn't explicitly type or unsupported type"
-                                )
-                            });
-                            _runtime_params.push(ty.clone());
+                            _params.push(ty.clone());
                             let sym = Symbol::new(param.ident, Some(ty), depth);
 
                             table
@@ -342,9 +324,8 @@ impl<'a> Analyzer<'a> {
                             ret_ty = SymbolType::from_datatype(decl.ty);
                         }
                         let ty = SymbolType::Fn {
-                            compile_params: _compiler_params,
-                            runtime_params: _runtime_params,
-                            ret_ty: Box::new(ret_ty.clone()),
+                            params: _params,
+                            ty: Box::new(ret_ty.clone()),
                         };
                         decl.r = Some(self.scopes.declare(&decl.ident, Some(ty.clone()), true));
                         let local_scope = Box::new(Scope::base(table.clone()));
@@ -409,8 +390,7 @@ impl<'a> Analyzer<'a> {
             }
             Node::CallExpr {
                 ident,
-                compile_args,
-                runtime_args,
+                args,
 
                 info,
                 r,
@@ -431,46 +411,23 @@ impl<'a> Analyzer<'a> {
                 match scope.lookup(&id) {
                     Some(ScopeRes::Local(a)) | Some(ScopeRes::Outer(a)) => {
                         let sym = a.borrow();
-                        let depth = self.tables.len() - 1;
                         *r = Some(SymbolRef::new(sym.get_id(), sym.depth()));
-                        let SymbolType::Fn {
-                            compile_params,
-                            runtime_params,
-                            ret_ty,
-                        } = sym.get_type().clone().unwrap()
+                        let SymbolType::Fn { params, ty: ret_ty } = sym.get_type().clone().unwrap()
                         else {
                             dpanic!(info, "'{}' is not a function to be called", name)
                         };
-                        if compile_params.len() != compile_args.len() {
-                            dpanic!(
-                                info,
-                                "Compile-time arguments should match paramters in length"
-                            );
-                        } else if runtime_params.len() != runtime_args.len() {
-                            dpanic!(info, "Runtime arguments should match paramters in length");
+                        if params.len() != args.len() {
+                            dpanic!(info, "Arguments should match paramters in length");
                         }
                         // TODO: You have parsed types but didn't store arguments in sym table
-                        for i in 0..compile_args.len() {
-                            let arg = &mut compile_args[i];
+                        for i in 0..args.len() {
+                            let arg = &mut args[i];
                             let arg_ty = self.scope_check(arg);
-                            let param_ty = Some(compile_params[i].clone());
+                            let param_ty = Some(params[i].clone());
                             if arg_ty != param_ty {
                                 dpanic!(
                                     info,
-                                    "Compile-time argument '${}' type should match paramter ${}",
-                                    i,
-                                    i
-                                );
-                            }
-                        }
-                        for i in 0..runtime_args.len() {
-                            let arg = &mut runtime_args[i];
-                            let arg_ty = self.scope_check(arg);
-                            let param_ty = Some(runtime_params[i].clone());
-                            if arg_ty != param_ty {
-                                dpanic!(
-                                    info,
-                                    "Runtime argument '${}' type should match paramter ${}",
+                                    "Argument '${}' type should match paramter ${}",
                                     i,
                                     i
                                 );

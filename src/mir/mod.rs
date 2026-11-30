@@ -1,18 +1,12 @@
-use std::{
-    cell::{Ref, RefCell},
-    collections::HashMap,
-    fmt::Debug,
-    hash::Hash,
-    rc::Rc,
-};
+use std::{cell::RefCell, collections::HashMap, fmt::Debug, rc::Rc};
 
 use crate::{
-    analyzer::{scope::ScopeList, symbol::SymbolTable},
+    analyzer::symbol::SymbolTable,
     dprintln,
     lexer::types::TokenType,
     mir::types::{
         body::Fun,
-        structs::{Constant, FnId, FnSig, Literal::Bool, Rvalue::UnaryOp, Ty},
+        structs::{FnId, FnSig},
     },
     parser::node::{BoundVar, DataType, Node, NodeDetails, SymbolRef},
 };
@@ -107,8 +101,7 @@ impl<'a> Mir<'a> {
             decl.r = Some(SymbolRef { id: 0, depth: 0 });
             let global_fun = Node::FunctionDecl {
                 decl,
-                compile_params: vec![],
-                runtime_params: vec![],
+                params: vec![],
                 block: Box::new(Node::Block {
                     statements: global_exprs,
                     kind: "",
@@ -131,27 +124,20 @@ impl<'a> Mir<'a> {
         };
         dprintln!("Funs: {:#?}", fns.keys());
         let mut _funs: Vec<Fun<'_>> = vec![];
-        for (name, fun) in fns {
+        for (_, fun) in fns {
             let mut _fun: Fun<'a>;
             dprintln!("FUNSSSS; {:#?}", fun);
             if let Node::FunctionDecl {
-                compile_params,
-                runtime_params,
+                params,
                 block,
                 decl,
                 ..
             } = fun
             {
-                if compile_params.len() <= 0 && runtime_params.len() <= 0 {
+                if params.len() <= 0 {
                     _fun = Fun::new(&decl, block, Rc::clone(&mutual_tables));
                 } else {
-                    _fun = Fun::new_args(
-                        &decl,
-                        &compile_params,
-                        &runtime_params,
-                        block,
-                        Rc::clone(&mutual_tables),
-                    );
+                    _fun = Fun::new_args(&decl, &params, block, Rc::clone(&mutual_tables));
                 }
                 // signatures.borrow_mut().push(_fun.sig.clone());
                 self.fns_sig.push(_fun.sig.clone());

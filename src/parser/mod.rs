@@ -2,7 +2,6 @@ use core::panic;
 use std::vec;
 
 use crate::{
-    dprintln,
     lexer::{
         Token, Tokenizer,
         types::TokenType::{self, SemiColon},
@@ -112,7 +111,6 @@ impl<'a> Parser<'a> {
             TokenType::Ident => self.parse_expr_ident(None),
             TokenType::OpenBracket => self.parse_block(),
             TokenType::OpenParenthese
-            | TokenType::OpenSquareBracket
             | TokenType::IntLiteral
             | TokenType::FloatLiteral
             | TokenType::BoolLiteral => self.parse_expr(),
@@ -190,18 +188,13 @@ impl<'a> Parser<'a> {
         let info = Node::info(&tok);
         let mut bound = self.parse_ident();
         let mut return_ty = None;
-        let mut compile_params = vec![];
-        let mut runtime_params = vec![];
+        let mut params = vec![];
         if self.peek().kind == TokenType::Colon {
             return_ty = Some(self.parse_definition());
         }
         bound.ty = return_ty;
-        if self.peek().kind == TokenType::OpenSquareBracket {
-            self.next();
-            compile_params = self.parse_params(TokenType::CloseSquareBracket)
-        }
         expect!(self, TokenType::OpenParenthese);
-        runtime_params = self.parse_params(TokenType::CloseParenthese);
+        params = self.parse_params();
         // dprintln!("PEEK BLOCK: {:?}", self.peek().kind);
         let mut block = self.parse_block();
         if let Node::Block { is_body, .. } = &mut block {
@@ -210,15 +203,14 @@ impl<'a> Parser<'a> {
         Node::FunctionDecl {
             decl: bound,
             kind: "FunctionDecl",
-            compile_params,
-            runtime_params,
+            params,
             block: Box::new(block),
             info,
         }
     }
-    fn parse_params(&mut self, condition_token: TokenType) -> Vec<BoundVar<'a>> {
+    fn parse_params(&mut self) -> Vec<BoundVar<'a>> {
         let mut params: Vec<BoundVar<'a>> = vec![];
-        while self.peek().kind != condition_token {
+        while self.peek().kind != TokenType::CloseParenthese {
             if self.peek().kind == TokenType::EOF {
                 syntax_error!("Unclosed parameter list");
             }
@@ -230,7 +222,7 @@ impl<'a> Parser<'a> {
                 TokenType::Comma => {
                     self.next();
                 }
-                x if x == condition_token => {}
+                x if x == TokenType::CloseParenthese => {}
 
                 _ => {
                     let tok = self.next();
@@ -242,10 +234,10 @@ impl<'a> Parser<'a> {
         self.next();
         return params;
     }
-    fn parse_args(&mut self, condition_token: TokenType) -> Vec<Box<Node<'a>>> {
+    fn parse_args(&mut self) -> Vec<Box<Node<'a>>> {
         let mut args: Vec<Box<Node<'a>>> = vec![];
         // dprintln!("LOOP: {:?} {:?}", self.peek().kind, condition_token);
-        while self.peek().kind != condition_token {
+        while self.peek().kind != TokenType::CloseParenthese {
             if self.peek().kind == TokenType::EOF {
                 syntax_error!("Unclosed argument list");
             }
@@ -255,7 +247,7 @@ impl<'a> Parser<'a> {
                 TokenType::Comma => {
                     self.next();
                 }
-                x if x == condition_token => {}
+                x if x == TokenType::CloseParenthese => {}
                 _ => {
                     let tok = self.next();
                     let info = Node::info(&tok);
@@ -350,19 +342,13 @@ impl<'a> Parser<'a> {
             });
         }
         match self.peek().kind {
-            TokenType::OpenParenthese | TokenType::OpenSquareBracket => {
-                let token = self.next();
+            TokenType::OpenParenthese => {
+                let token = expect!(self, TokenType::OpenParenthese);
                 let info = Node::info(&token);
-                let mut compile_args = vec![];
-                if token.kind == TokenType::OpenSquareBracket {
-                    compile_args = self.parse_args(TokenType::CloseSquareBracket);
-                    expect!(self, TokenType::OpenParenthese);
-                }
-                let runtime_args = self.parse_args(TokenType::CloseParenthese);
+                let args = self.parse_args();
                 Node::CallExpr {
                     ident: Box::new(ident_expr.unwrap()),
-                    compile_args,
-                    runtime_args,
+                    args,
                     kind: "CallExpr",
                     r: None,
                     info,

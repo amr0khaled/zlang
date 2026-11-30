@@ -17,9 +17,8 @@ pub enum SymbolType {
     Boolean,
     Uninitialized,
     Fn {
-        compile_params: Vec<SymbolType>,
-        runtime_params: Vec<SymbolType>,
-        ret_ty: Box<Option<SymbolType>>,
+        params: Vec<SymbolType>,
+        ty: Box<Option<SymbolType>>,
     },
 }
 

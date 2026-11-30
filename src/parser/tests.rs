@@ -25,14 +25,10 @@ fn clear_info(node: &mut Node<'_>) {
             *info = blank;
         }
         Node::CallExpr {
-            ident,
-            compile_args,
-            runtime_args,
-            info,
-            ..
+            ident, args, info, ..
         } => {
             clear_info(ident);
-            for a in compile_args.iter_mut().chain(runtime_args.iter_mut()) {
+            for a in args.iter_mut() {
                 clear_info(a);
             }
             *info = blank;
@@ -164,44 +160,35 @@ fn assert_node(expected: &Node, actual: &Node) {
         (
             Node::CallExpr {
                 ident: ei,
-                compile_args: ec,
-                runtime_args: er,
+                args: er,
                 ..
             },
             Node::CallExpr {
                 ident: ai,
-                compile_args: ac,
-                runtime_args: ar,
+                args: ar,
                 ..
             },
         ) => {
             assert_node(ei, ai);
-            assert_list("CallExpr compile_args", ec, ac);
-            assert_list("CallExpr runtime_args", er, ar);
+            assert_list("CallExpr args", er, ar);
         }
 
         (
             Node::FunctionDecl {
                 decl: ed,
-                compile_params: ecp,
-                runtime_params: erp,
+                params: erp,
                 block: eb,
                 ..
             },
             Node::FunctionDecl {
                 decl: ad,
-                compile_params: acp,
-                runtime_params: arp,
+                params: arp,
                 block: ab,
                 ..
             },
         ) => {
             assert_bound(ed, ad);
-            assert_eq!(ecp.len(), acp.len(), "FunctionDecl compile_params count");
-            for (e, a) in ecp.iter().zip(acp) {
-                assert_bound(e, a);
-            }
-            assert_eq!(erp.len(), arp.len(), "FunctionDecl runtime_params count");
+            assert_eq!(erp.len(), arp.len(), "FunctionDecl params count");
             for (e, a) in erp.iter().zip(arp) {
                 assert_bound(e, a);
             }
@@ -723,15 +710,14 @@ mod functions {
 
     #[test]
     fn test_function() {
-        let line = "fn name[](){let x = {return 5;};}";
+        let line = "fn name(){let x = {return 5;};}";
         let mut parser = Parser::new(line);
         let info = NodeDetails::new(0, 0, TokenType::EOL);
         assert_node(
             &Node::Program {
                 statements: Vec::from([Box::new(Node::FunctionDecl {
                     decl: BoundVar::new("name", None, info),
-                    compile_params: vec![],
-                    runtime_params: vec![],
+                    params: vec![],
                     block: Box::new(Node::Block {
                         statements: vec![Box::new(Node::LetDecl {
                             decl: BoundVar::new("x", None, info),
@@ -775,8 +761,7 @@ mod functions {
             &Node::Program {
                 statements: Vec::from([Box::new(Node::FunctionDecl {
                     decl: BoundVar::new("name", None, info),
-                    compile_params: vec![],
-                    runtime_params: vec![],
+                    params: vec![],
                     block: Box::new(Node::Block {
                         statements: vec![Box::new(Node::LetDecl {
                             decl: BoundVar::new("x", None, info),
@@ -821,8 +806,7 @@ mod functions {
             &Node::Program {
                 statements: Vec::from([Box::new(Node::FunctionDecl {
                     decl: BoundVar::new("name", None, info),
-                    compile_params: vec![],
-                    runtime_params: vec![],
+                    params: vec![],
                     block: Box::new(Node::Block {
                         statements: vec![Box::new(Node::LetDecl {
                             decl: BoundVar::new("x", None, info),
@@ -872,8 +856,7 @@ mod functions {
                         ty: None,
                         info,
                     }),
-                    compile_args: vec![],
-                    runtime_args: vec![],
+                    args: vec![],
                     kind: "",
                     info,
                     r: None,
@@ -885,7 +868,7 @@ mod functions {
     }
     #[test]
     fn test_function_call2() {
-        let line = "name[]()";
+        let line = "name()";
         let mut parser = Parser::new(line);
         let info = NodeDetails::new(0, 0, TokenType::EOL);
         assert_node(
@@ -897,8 +880,7 @@ mod functions {
                         ty: None,
                         info,
                     }),
-                    compile_args: vec![],
-                    runtime_args: vec![],
+                    args: vec![],
                     kind: "",
                     info,
                     r: None,
@@ -923,8 +905,7 @@ mod functions {
                         ty: None,
                         info,
                     }),
-                    compile_args: vec![],
-                    runtime_args: vec![],
+                    args: vec![],
                     kind: "",
                     info,
                     r: None,
@@ -936,7 +917,7 @@ mod functions {
     }
     #[test]
     fn test_function_call4() {
-        let line = "name[1, 2, 3](1, 2, 3)";
+        let line = "name(1, 2, 3)";
         let mut parser = Parser::new(line);
         let info = NodeDetails::new(0, 0, TokenType::EOL);
         assert_node(
@@ -948,27 +929,7 @@ mod functions {
                         ty: None,
                         info,
                     }),
-                    compile_args: vec![
-                        Box::new(Node::IntLit {
-                            v: 1,
-                            size: 4,
-                            ty: Signed32,
-                            info,
-                        }),
-                        Box::new(Node::IntLit {
-                            v: 2,
-                            size: 4,
-                            ty: Signed32,
-                            info,
-                        }),
-                        Box::new(Node::IntLit {
-                            v: 3,
-                            size: 4,
-                            ty: Signed32,
-                            info,
-                        }),
-                    ],
-                    runtime_args: vec![
+                    args: vec![
                         Box::new(Node::IntLit {
                             v: 1,
                             size: 4,

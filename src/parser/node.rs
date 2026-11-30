@@ -201,8 +201,7 @@ pub enum Node<'a> {
     }, // x + y | 5 < 2
     CallExpr {
         ident: Box<Node<'a>>,
-        compile_args: Vec<Box<Node<'a>>>,
-        runtime_args: Vec<Box<Node<'a>>>,
+        args: Vec<Box<Node<'a>>>,
         kind: &'a str,
         info: NodeDetails,
         r: Option<SymbolRef>,
@@ -210,8 +209,7 @@ pub enum Node<'a> {
     // ===Statements===
     FunctionDecl {
         decl: BoundVar<'a>,
-        compile_params: Vec<BoundVar<'a>>,
-        runtime_params: Vec<BoundVar<'a>>,
+        params: Vec<BoundVar<'a>>,
         block: Box<Node<'a>>,
         kind: &'a str,
         info: NodeDetails,
@@ -333,35 +331,31 @@ impl<'a> PartialEq for Node<'a> {
             (
                 Self::CallExpr {
                     ident: l_ident,
-                    compile_args: l_params,
-                    runtime_args: l_args,
+                    args: l_args,
 
                     r: l_r,
                     ..
                 },
                 Self::CallExpr {
                     ident: r_ident,
-                    compile_args: r_params,
-                    runtime_args: r_args,
+                    args: r_args,
 
                     r: r_r,
                     ..
                 },
-            ) => l_ident == r_ident && l_params == r_params && l_args == r_args && l_r == r_r,
+            ) => l_ident == r_ident && l_args == r_args && l_r == r_r,
             (
                 Self::FunctionDecl {
                     decl: l_decl,
-                    compile_params: l_params,
-                    runtime_params: l_args,
+                    params: l_args,
                     ..
                 },
                 Self::FunctionDecl {
                     decl: r_decl,
-                    compile_params: r_params,
-                    runtime_params: r_args,
+                    params: r_args,
                     ..
                 },
-            ) => l_decl == r_decl && l_params == r_params && l_args == r_args,
+            ) => l_decl == r_decl && l_args == r_args,
             (
                 Self::LetDecl {
                     decl: l_decl,

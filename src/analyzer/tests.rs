@@ -220,7 +220,8 @@ mod functions {
         run(line);
     }
     #[test]
-    fn test_compile_time_params() {
+    #[should_panic]
+    fn test_unsupported_compile_time_params() {
         let line = "fn name[a: i32](b: i32) {} name[1](2);";
         run(line);
     }
@@ -319,7 +320,7 @@ mod types {
                         })],
                         kind: "",
                         info,
-                        depth: Some(1),
+                        depth: Some(0),
                         is_body: false
                     }),
                     kind: "",
