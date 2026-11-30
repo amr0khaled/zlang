@@ -1,11 +1,12 @@
-use crate::*;
+use crate::{parser::node::Node, *};
 
-fn run(line: &str) {
+fn run(line: &'_ str) -> Box<Node<'_>> {
     let mut parser = Parser::new(line);
     let mut node = Box::new(parser.parse());
 
     let mut analyzer = Analyzer::new();
     analyzer.scope_check(&mut node);
+    node
 }
 mod variables {
     use super::*;
@@ -232,7 +233,16 @@ mod functions {
 }
 
 mod types {
+    use crate::{
+        lexer::types::TokenType,
+        parser::{
+            node::{BoundVar, DataType, NodeDetails, SymbolRef},
+            ops::Operator,
+        },
+    };
+
     use super::*;
+    use pretty_assertions::assert_eq;
 
     #[test]
     #[should_panic]
@@ -266,6 +276,62 @@ mod types {
     fn test_logical_on_non_bool() {
         // && requires bool operands
         let line = "let x = 5 && 4;";
+        run(line);
+    }
+
+    #[test]
+    fn test_no_return_keyword_block() {
+        let line = "let x = {5 + 4}";
+        let node = run(line);
+
+        let info = NodeDetails::new(0, 0, TokenType::EOL);
+        let mut decl = BoundVar::new("x", Some(DataType::Signed32), info);
+        decl.r = Some(SymbolRef {
+            id: 4294918504,
+            depth: 1,
+        });
+        assert_eq!(
+            node,
+            Box::new(Node::Program {
+                statements: vec![Box::new(Node::LetDecl {
+                    decl,
+                    value: Box::new(Node::Block {
+                        statements: vec![Box::new(Node::ReturnExpr {
+                            node: Box::new(Node::BinaryExpr {
+                                op: Operator::Add,
+                                left: Box::new(Node::IntLit {
+                                    v: 5 as i128,
+                                    size: 4,
+                                    ty: DataType::Signed32,
+                                    info
+                                }),
+                                right: Box::new(Node::IntLit {
+                                    v: 4 as i128,
+                                    size: 4,
+                                    ty: DataType::Signed32,
+                                    info
+                                }),
+                                kind: "",
+                                ty: Some(DataType::Signed32),
+                                info
+                            }),
+                            info
+                        })],
+                        kind: "",
+                        info,
+                        depth: Some(1),
+                        is_body: false
+                    }),
+                    kind: "",
+                    info
+                })],
+                kind: ""
+            })
+        )
+    }
+    #[test]
+    fn test_return_keyword_block() {
+        let line = "let x = {return 5 + 4;}";
         run(line);
     }
 }

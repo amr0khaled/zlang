@@ -42,9 +42,8 @@ fn main() {
     let mut node = &mut Box::new(parser.parse());
     let mut analyzer = Analyzer::new();
     analyzer.scope_check(node);
-    let mut scopelist = Rc::new(RefCell::new(analyzer.scopes));
-    let mut mir = Mir::new(scopelist);
-    mir.build(&mut node);
+    let mut mir = Mir::new();
+    mir.build(&mut node, analyzer.tables);
     // let mut cg = Memory::new(analyzer.tables);
     // cg.emit(node);
     // let ins = cg.get_instructions();
@@ -64,7 +63,13 @@ fn main() {
     node_file.push_str(".z.node");
     let mut opcode_file = name.clone();
     opcode_file.push_str(".z.opcodes");
+    let mut mir_file = name.clone();
+    mir_file.push_str(".z.mir");
     match overwrite_file(&node_file, node_struct) {
+        Ok(()) => {}
+        Err(e) => dpanic!("FS Error: {:?}", e),
+    }
+    match overwrite_file(&mir_file, format!("{:#?}", mir)) {
         Ok(()) => {}
         Err(e) => dpanic!("FS Error: {:?}", e),
     }

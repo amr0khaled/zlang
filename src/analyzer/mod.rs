@@ -85,6 +85,7 @@ impl<'a> Analyzer<'a> {
                 let immutable = false;
                 let ident = decl.ident;
                 let id = gen_ident_id(ident);
+                let depth = self.tables.len() - 1;
                 let ty = self.scope_check(value);
                 let decl_ty = SymbolType::from_datatype(decl.ty);
                 if ty.is_some() && decl_ty.is_some() && ty != decl_ty {
@@ -93,15 +94,14 @@ impl<'a> Analyzer<'a> {
                         ty, decl.ty
                     )
                 }
-                let depth = self.tables.len() - 1;
                 let scope = self.scopes.get();
                 match scope.lookup(&id) {
                     Some(ScopeRes::Local(_)) => {
                         dpanic!(info, "Redeclaration of '{:?}'", decl)
                     }
                     _ => {
-                        self.scopes.declare(&ident, ty, depth, immutable);
-                        decl.r = Some(SymbolRef::new(id, depth))
+                        decl.r = Some(self.scopes.declare(&ident, ty.clone(), immutable));
+                        decl.ty = DataType::from_symbol(ty);
                     }
                 }
                 None
@@ -111,6 +111,7 @@ impl<'a> Analyzer<'a> {
             } => {
                 let ident = decl.ident;
                 let id = gen_ident_id(ident);
+                let depth = self.tables.len() - 1;
                 let ty = &self.scope_check(value);
                 let decl_ty = SymbolType::from_datatype(decl.ty);
                 if ty.is_none() || !ty.as_ref().unwrap().clone().is_initialized() {
@@ -123,15 +124,13 @@ impl<'a> Analyzer<'a> {
                     )
                 }
                 let scopes = &mut self.scopes;
-                let depth = self.tables.len() - 1;
                 let scope = scopes.get();
                 match scope.lookup(&id) {
                     Some(ScopeRes::Local(_)) => {
                         dpanic!(info, "Redeclaration of '{}'", ident);
                     }
                     _ => {
-                        scopes.declare(ident, ty.clone(), depth, true);
-                        decl.r = Some(SymbolRef::new(id, depth))
+                        decl.r = Some(scopes.declare(ident, ty.clone(), true));
                     }
                 }
                 None
@@ -211,7 +210,7 @@ impl<'a> Analyzer<'a> {
                         if op == &Operator::AssignNew {
                             let new_ty = self.scope_check(value);
 
-                            self.scopes.declare(name, new_ty, current_depth, false);
+                            self.scopes.declare(name, new_ty, false);
 
                             *r = Some(SymbolRef::new(id, current_depth));
                         } else {
@@ -307,7 +306,7 @@ impl<'a> Analyzer<'a> {
                     _ => {
                         let table = Rc::new(RefCell::new(HashMap::new()));
                         self.tables.push(table.clone());
-                        let depth = self.tables.len();
+                        let depth = self.tables.len() - 1;
                         let mut _compiler_params = vec![];
                         let mut _runtime_params = vec![];
                         for param in compile_params {
@@ -318,7 +317,7 @@ impl<'a> Analyzer<'a> {
                                 )
                             });
                             _compiler_params.push(ty.clone());
-                            let sym = Symbol::new(param.ident, Some(ty), depth - 1);
+                            let sym = Symbol::new(param.ident, Some(ty), depth);
 
                             table
                                 .borrow_mut()
@@ -332,7 +331,7 @@ impl<'a> Analyzer<'a> {
                                 )
                             });
                             _runtime_params.push(ty.clone());
-                            let sym = Symbol::new(param.ident, Some(ty), depth - 1);
+                            let sym = Symbol::new(param.ident, Some(ty), depth);
 
                             table
                                 .borrow_mut()
@@ -347,10 +346,9 @@ impl<'a> Analyzer<'a> {
                             runtime_params: _runtime_params,
                             ret_ty: Box::new(ret_ty.clone()),
                         };
-                        self.scopes
-                            .declare(&decl.ident, Some(ty.clone()), depth - 1, true);
+                        decl.r = Some(self.scopes.declare(&decl.ident, Some(ty.clone()), true));
                         let local_scope = Box::new(Scope::base(table.clone()));
-                        self.scopes.push(local_scope);
+                        self.scopes.push(local_scope, depth);
 
                         let actual_ret_ty = match self.scope_check(block) {
                             Some(x) if x.is_literal() => Some(x),
@@ -384,10 +382,10 @@ impl<'a> Analyzer<'a> {
                 let table: Rc<RefCell<SymbolTable<'a>>>;
                 if !*is_body {
                     table = Rc::new(RefCell::new(HashMap::new()));
+                    *depth = Some(self.tables.len() - 1);
                     self.tables.push(table.clone());
                     let local_scope = Box::new(Scope::base(table));
-                    *depth = Some(self.tables.len() - 1);
-                    self.scopes.push(local_scope);
+                    self.scopes.push(local_scope, (*depth).unwrap());
                 } else {
                     *depth = Some(self.tables.len() - 1);
                 }
@@ -406,6 +404,7 @@ impl<'a> Analyzer<'a> {
                 self.scopes.pop();
 
                 // self.tables.pop();
+                // dprintln!("RETURN BLOCK TY {:#?}", ty);
                 ty
             }
             Node::CallExpr {
@@ -433,7 +432,7 @@ impl<'a> Analyzer<'a> {
                     Some(ScopeRes::Local(a)) | Some(ScopeRes::Outer(a)) => {
                         let sym = a.borrow();
                         let depth = self.tables.len() - 1;
-                        *r = Some(SymbolRef::new(id, depth));
+                        *r = Some(SymbolRef::new(sym.get_id(), sym.depth()));
                         let SymbolType::Fn {
                             compile_params,
                             runtime_params,
@@ -450,6 +449,7 @@ impl<'a> Analyzer<'a> {
                         } else if runtime_params.len() != runtime_args.len() {
                             dpanic!(info, "Runtime arguments should match paramters in length");
                         }
+                        // TODO: You have parsed types but didn't store arguments in sym table
                         for i in 0..compile_args.len() {
                             let arg = &mut compile_args[i];
                             let arg_ty = self.scope_check(arg);

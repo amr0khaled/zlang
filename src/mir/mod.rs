@@ -1,11 +1,20 @@
-use std::{cell::RefCell, collections::HashMap, rc::Rc};
+use std::{
+    cell::{Ref, RefCell},
+    collections::HashMap,
+    fmt::Debug,
+    hash::Hash,
+    rc::Rc,
+};
 
 use crate::{
-    analyzer::scope::ScopeList,
+    analyzer::{scope::ScopeList, symbol::SymbolTable},
     dprintln,
     lexer::types::TokenType,
-    mir::types::body::Fun,
-    parser::node::{BoundVar, DataType, Node, NodeDetails},
+    mir::types::{
+        body::Fun,
+        structs::{Constant, FnId, FnSig, Literal::Bool, Rvalue::UnaryOp, Ty},
+    },
+    parser::node::{BoundVar, DataType, Node, NodeDetails, SymbolRef},
 };
 
 mod types;
@@ -32,15 +41,17 @@ fn max(_1: i32, _2: i32) -> i32 {
 }
  */
 pub struct Mir<'a> {
-    fns: Vec<Fun<'a>>,
-    scopelist: Rc<RefCell<ScopeList<'a>>>,
+    fns_id: HashMap<SymbolRef, FnId>,
+    fns_sig: Vec<FnSig>,
+    pub fns: Vec<Fun<'a>>,
 }
 
 impl<'a> Mir<'a> {
-    pub fn new(scopelist: Rc<RefCell<ScopeList<'a>>>) -> Self {
+    pub fn new() -> Self {
         Self {
             fns: vec![],
-            scopelist,
+            fns_id: HashMap::new(),
+            fns_sig: vec![],
         }
     }
     pub fn eval_fun(
@@ -60,7 +71,6 @@ impl<'a> Mir<'a> {
                 };
                 let mut name = parent_name.clone();
                 name.push_str(decl.ident);
-                dprintln!("SS {}", name);
                 flat.insert(name.clone(), *node.clone());
                 self.eval_fun(Some(name), flat, block);
             }
@@ -89,12 +99,14 @@ impl<'a> Mir<'a> {
             }
         }
         if global_exprs.len() > 0 {
+            let mut decl = BoundVar::new(
+                "__global",
+                Some(DataType::Void),
+                NodeDetails::new(0, 0, TokenType::Function),
+            );
+            decl.r = Some(SymbolRef { id: 0, depth: 0 });
             let global_fun = Node::FunctionDecl {
-                decl: BoundVar::new(
-                    "__global",
-                    Some(DataType::Void),
-                    NodeDetails::new(0, 0, TokenType::Function),
-                ),
+                decl,
                 compile_params: vec![],
                 runtime_params: vec![],
                 block: Box::new(Node::Block {
@@ -111,31 +123,55 @@ impl<'a> Mir<'a> {
         }
         flat
     }
-    pub fn build(&mut self, node: &mut Box<Node<'a>>) {
-        let scopes = self.scopelist.clone();
+    pub fn build(&mut self, node: &mut Box<Node<'a>>, tables: Vec<Rc<RefCell<SymbolTable<'a>>>>) {
+        let mutual_tables = Rc::new(RefCell::new(tables));
         let fns;
         {
             fns = self.flatten_fns(node)
         };
         dprintln!("Funs: {:#?}", fns.keys());
-        let mut _funs = vec![];
+        let mut _funs: Vec<Fun<'_>> = vec![];
         for (name, fun) in fns {
             let mut _fun: Fun<'a>;
+            dprintln!("FUNSSSS; {:#?}", fun);
             if let Node::FunctionDecl {
                 compile_params,
                 runtime_params,
-                mut block,
+                block,
+                decl,
                 ..
             } = fun
             {
                 if compile_params.len() <= 0 && runtime_params.len() <= 0 {
-                    _fun = Fun::new(Some(name));
+                    _fun = Fun::new(&decl, block, Rc::clone(&mutual_tables));
                 } else {
-                    _fun = Fun::new_args(Some(name), &compile_params, &runtime_params);
+                    _fun = Fun::new_args(
+                        &decl,
+                        &compile_params,
+                        &runtime_params,
+                        block,
+                        Rc::clone(&mutual_tables),
+                    );
                 }
-                _fun.body.build(&mut block, scopes.clone());
+                // signatures.borrow_mut().push(_fun.sig.clone());
+                self.fns_sig.push(_fun.sig.clone());
+                let id = self.fns_sig.len() - 1;
+                self.fns_id.insert(decl.r.unwrap(), id);
                 _funs.push(_fun);
             }
         }
+        for _fn in _funs.iter_mut() {
+            _fn.body.build(self.fns_id.clone(), self.fns_sig.clone());
+        }
+        self.fns = _funs;
+    }
+}
+
+impl<'a> Debug for Mir<'a> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for _fn in &self.fns {
+            writeln!(f, "{:#?}", _fn)?
+        }
+        Ok(())
     }
 }

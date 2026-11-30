@@ -51,27 +51,27 @@ impl<'a> Scope<'a> {
         }
     }
 }
-
+#[derive(Debug)]
 pub struct ScopeList<'a> {
     head: Box<Scope<'a>>,
-    pub depth: usize,
+    depths: Vec<usize>,
 }
 
 impl<'a> ScopeList<'a> {
     pub fn new(global: Box<Scope<'a>>) -> Self {
         Self {
             head: global,
-            depth: 0,
+            depths: vec![0],
         }
     }
-    pub fn push(&mut self, scope: Box<Scope<'a>>) {
+    pub fn push(&mut self, scope: Box<Scope<'a>>, depth: usize) {
         let old_head = mem::replace(&mut self.head, scope);
-        self.depth += 1;
+        self.depths.push(depth);
         self.head.set_parent(old_head);
     }
     pub fn pop(&mut self) -> Option<Box<Scope<'a>>> {
         if let Some(parent) = self.head.parent.take() {
-            self.depth -= 1;
+            self.depths.pop();
             Some(mem::replace(&mut self.head, parent))
         } else {
             None
@@ -80,15 +80,10 @@ impl<'a> ScopeList<'a> {
     pub fn get(&mut self) -> &mut Box<Scope<'a>> {
         &mut self.head
     }
-    pub fn declare(
-        &mut self,
-        name: &'a str,
-        ty: Option<SymbolType>,
-        depth: usize,
-        is_const: bool,
-    ) -> SymbolRef {
+    pub fn declare(&mut self, name: &'a str, ty: Option<SymbolType>, is_const: bool) -> SymbolRef {
         let id = gen_ident_id(name);
         let sym;
+        let depth = { *self.depths.last().unwrap() };
         if is_const {
             sym = Symbol::new_const(
                 name,
