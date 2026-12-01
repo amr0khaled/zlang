@@ -11,6 +11,7 @@ use crate::{
 
 pub mod analyzer;
 // mod cg;
+mod ir;
 mod lexer;
 mod mir;
 pub mod parser;
