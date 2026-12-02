@@ -8,6 +8,98 @@ fn run(line: &'_ str) -> Box<Node<'_>> {
     analyzer.scope_check(&mut node);
     node
 }
+fn check_ref(node: Box<Node<'_>>) {
+    match *node {
+        Node::IdentExpr {
+            name, ty, info, r, ..
+        } => {
+            if r.is_none() {
+                dpanic!(
+                    info,
+                    "identifier \"{}\" with type \"{:?}\" is not linked to a symbol table",
+                    name,
+                    ty
+                );
+            }
+        }
+        Node::UnaryExpr { node, .. } => check_ref(node),
+        Node::BinaryExpr { left, right, .. } => {
+            check_ref(left);
+            check_ref(right);
+        }
+        Node::CallExpr { r, info, ident, .. } => {
+            if r.is_none() {
+                if let Node::IdentExpr { name, .. } = *ident {
+                    dpanic!(
+                        info,
+                        "function call of \"{}\" is not linked to a symbol table",
+                        name,
+                    );
+                }
+                dpanic!(info, "function call is not linked to a symbol table",);
+            }
+        }
+        Node::FunctionDecl {
+            decl,
+            params,
+            block,
+            info,
+            ..
+        } => {
+            for param in params {
+                if param.r.is_none() {
+                    dpanic!(
+                        info,
+                        "\"{}\" param of \"{}\" function is not linked to a symbol table",
+                        param.ident,
+                        decl.ident,
+                    );
+                }
+            }
+            check_ref(block);
+        }
+        Node::LetDecl {
+            decl, value, info, ..
+        } => {
+            if decl.r.is_none() {
+                dpanic!(
+                    info,
+                    "identifier \"{}\" is not linked to a symbol table",
+                    decl.ident,
+                );
+            }
+            check_ref(value);
+        }
+        Node::AssignStmt { value, info, r, .. } => {
+            if r.is_none() {
+                dpanic!(info, "identifier is not linked to a symbol table",);
+            }
+            check_ref(value);
+        }
+        Node::ConstDecl {
+            decl, value, info, ..
+        } => {
+            if decl.r.is_none() {
+                dpanic!(
+                    info,
+                    "identifier \"{}\" is not linked to a symbol table",
+                    decl.ident,
+                );
+            }
+            check_ref(value);
+        }
+        Node::ReturnExpr { node, .. } => {
+            check_ref(node);
+        }
+        Node::Program { statements, .. } | Node::Block { statements, .. } => {
+            for statement in statements {
+                check_ref(statement);
+            }
+        }
+        _ => {}
+    }
+}
+
 mod variables {
     use super::*;
 
@@ -16,54 +108,54 @@ mod variables {
     fn test_let_no_type_no_value() {
         // let x is valid, type and value are optional
         let line = "let x;";
-        run(line);
+        check_ref(run(line));
     }
     #[test]
     fn test_let_with_type() {
         let line = "let x: i32;";
-        run(line);
+        check_ref(run(line));
     }
     #[test]
     fn test_let_with_value() {
         let line = "let x = 5;";
-        run(line);
+        check_ref(run(line));
     }
     #[test]
     fn test_let_with_type_and_value() {
         let line = "let x: i32 = 5;";
-        run(line);
+        check_ref(run(line));
     }
     #[test]
     #[should_panic]
     fn test_let_type_mismatch() {
         // declared as i32 but assigned a bool
         let line = "let x: i32 = true;";
-        run(line);
+        check_ref(run(line));
     }
     #[test]
     #[should_panic]
     fn test_let_undeclared_value() {
         // y is not declared
         let line = "let x = y;";
-        run(line);
+        check_ref(run(line));
     }
     #[test]
     fn test_let_use_after_declare() {
         let line = "let x = 5; let y = x;";
-        run(line);
+        check_ref(run(line));
     }
     #[test]
     #[should_panic]
     fn test_let_use_before_declare() {
         let line = "let y = x; let x = 5;";
-        run(line);
+        check_ref(run(line));
     }
     #[test]
     #[should_panic]
     fn test_let_shadow() {
         // same name declared twice in same scope
         let line = "let x = 5; let x = 10;";
-        run(line);
+        check_ref(run(line));
     }
 
     // ===== CONST =====
@@ -71,38 +163,38 @@ mod variables {
     #[should_panic]
     fn test_const_with_value() {
         let line = "const x = 5;";
-        run(line);
+        check_ref(run(line));
     }
     #[test]
     fn test_const_with_type_and_value() {
         let line = "const x: i32 = 5;";
-        run(line);
+        check_ref(run(line));
     }
     #[test]
     #[should_panic]
     fn test_const_without_value() {
         // const requires a value
         let line = "const x: i32;";
-        run(line);
+        check_ref(run(line));
     }
     #[test]
     #[should_panic]
     fn test_const_type_mismatch() {
         let line = "const x: i32 = true;";
-        run(line);
+        check_ref(run(line));
     }
     #[test]
     #[should_panic]
     fn test_const_reassign() {
         // const cannot be reassigned
         let line = "const x = 5; x = 10;";
-        run(line);
+        check_ref(run(line));
     }
     #[test]
     #[should_panic]
     fn test_const_compound_assign() {
         let line = "const x = 5; x += 1;";
-        run(line);
+        check_ref(run(line));
     }
 }
 
@@ -112,25 +204,25 @@ mod scopes {
     #[test]
     fn test_inner_scope_sees_outer() {
         let line = "let x = 5; { let y = x; }";
-        run(line);
+        check_ref(run(line));
     }
     #[test]
     #[should_panic]
     fn test_outer_scope_cannot_see_inner() {
         let line = "{ let x = 5; } let y = x;";
-        run(line);
+        check_ref(run(line));
     }
     #[test]
     fn test_shadow_in_inner_scope() {
         // x in inner scope shadows outer x
         let line = "let x = 5; { let x = true; }";
-        run(line);
+        check_ref(run(line));
     }
     #[test]
     fn test_inner_scope_does_not_pollute_outer() {
         // after inner scope, outer x is still i32
         let line = "let x = 5; { let x = true; } let y = x;";
-        run(line);
+        check_ref(run(line));
     }
 }
 
@@ -140,96 +232,97 @@ mod functions {
     #[test]
     fn test_void_function() {
         let line = "fn name() {}";
-        run(line);
+        check_ref(run(line));
     }
     #[test]
     fn test_function_with_return_type() {
         let line = "fn name: i32() { return 5; }";
-        run(line);
+        check_ref(run(line));
     }
     #[test]
     #[should_panic]
     fn test_function_missing_return() {
         // declared return type but no return statement
         let line = "fn name: i32() { let x = 5; }";
-        run(line);
+        check_ref(run(line));
     }
     #[test]
     #[should_panic]
     fn test_function_wrong_return_type() {
         let line = "fn name: i32() { return true; }";
-        run(line);
+        check_ref(run(line));
     }
     #[test]
     #[should_panic]
     fn test_void_function_returns_value() {
         let line = "fn name() { return 5; }";
-        run(line);
+        check_ref(run(line));
     }
     #[test]
     #[should_panic]
     fn test_function_bare_return() {
         // bare return is valid in a void function
         let line = "fn name() { return; }";
-        run(line);
+        check_ref(run(line));
     }
     #[test]
     fn test_function_params() {
         let line = "fn name(x: i32, y: i32) { let z = x; }";
-        run(line);
+        let node = check_ref(run(line));
+        dprintln!("{:#?}", node);
     }
     #[test]
     #[should_panic]
     fn test_function_param_undeclared_outside() {
         // params are not visible outside the function
         let line = "fn name(x: i32) {} let y = x;";
-        run(line);
+        check_ref(run(line));
     }
     #[test]
     fn test_recursive_function() {
         let line = "fn name: i32() { return name(); }";
-        run(line);
+        check_ref(run(line));
     }
     #[test]
     #[should_panic]
     fn test_call_undeclared_function() {
         let line = "name()";
-        run(line);
+        check_ref(run(line));
     }
     #[test]
     #[should_panic]
     fn test_call_non_function() {
         let line = "let x = 5; x();";
-        run(line);
+        check_ref(run(line));
     }
     #[test]
     #[should_panic]
     fn test_call_wrong_arg_count() {
         let line = "fn name(x: i32) {} name(1, 2);";
-        run(line);
+        check_ref(run(line));
     }
     #[test]
     #[should_panic]
     fn test_call_wrong_arg_type() {
         let line = "fn name(x: i32) {} name(true);";
-        run(line);
+        check_ref(run(line));
     }
     #[test]
     fn test_call_correct_args() {
         let line = "fn name(x: i32, y: i32) {} name(1, 2);";
-        run(line);
+        check_ref(run(line));
     }
     #[test]
     #[should_panic]
     fn test_unsupported_compile_time_params() {
         let line = "fn name[a: i32](b: i32) {} name[1](2);";
-        run(line);
+        check_ref(run(line));
     }
     #[test]
     #[should_panic]
     fn test_compile_time_wrong_count() {
         let line = "fn name[a: i32](b: i32) {} name[1, 2](2);";
-        run(line);
+        check_ref(run(line));
     }
 }
 
@@ -249,41 +342,42 @@ mod types {
     #[should_panic]
     fn test_add_bool_and_int() {
         let line = "let x = true + 5;";
-        run(line);
+        check_ref(run(line));
     }
     #[test]
     fn test_add_two_ints() {
         let line = "let x = 5 + 4;";
-        run(line);
+        check_ref(run(line));
     }
     #[test]
     #[should_panic]
     fn test_assign_wrong_type() {
         let line = "let x: i32 = 5; x = true;";
-        run(line);
+        check_ref(run(line));
     }
     #[test]
     fn test_bool_expression() {
         let line = "let x = 5 == 4;";
-        run(line);
+        check_ref(run(line));
     }
     #[test]
     fn test_comparison_produces_bool() {
         let line = "let x: bool = 5 < 10;";
-        run(line);
+        check_ref(run(line));
     }
     #[test]
     #[should_panic]
     fn test_logical_on_non_bool() {
         // && requires bool operands
         let line = "let x = 5 && 4;";
-        run(line);
+        check_ref(run(line));
     }
 
     #[test]
     fn test_no_return_keyword_block() {
         let line = "let x = {5 + 4}";
         let node = run(line);
+        check_ref(node.clone());
 
         let info = NodeDetails::new(0, 0, TokenType::EOL);
         let mut decl = BoundVar::new("x", Some(DataType::Signed32), info);
@@ -333,7 +427,7 @@ mod types {
     #[test]
     fn test_return_keyword_block() {
         let line = "let x = {return 5 + 4;}";
-        run(line);
+        check_ref(run(line));
     }
 }
 mod operations {
@@ -457,6 +551,6 @@ a {} 4;",
     fn test_assign_new_expression() {
         let line = "let a = 4;
 a <- 4;";
-        run(line);
+        check_ref(run(line));
     }
 }

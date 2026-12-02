@@ -320,6 +320,10 @@ impl<'a> Analyzer<'a> {
                             });
                             _params.push(ty.clone());
                             let sym = Symbol::new(param.ident, Some(ty), depth);
+                            param.r = Some(SymbolRef {
+                                id: sym.get_id(),
+                                depth,
+                            });
 
                             table
                                 .borrow_mut()
