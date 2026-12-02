@@ -4,6 +4,7 @@ use env_logger::{Builder, Env};
 
 use crate::{
     analyzer::Analyzer,
+    ir::LlvmIr,
     mir::Mir,
     parser::Parser,
     util::{overwrite_file, read_file},
@@ -45,6 +46,9 @@ fn main() {
     analyzer.scope_check(node);
     let mut mir = Mir::new();
     mir.build(&mut node, analyzer.tables);
+    let mut ir = LlvmIr::new(mir.fns.clone());
+    ir.build();
+    let ir_text = ir.collect();
     // let mut cg = Memory::new(analyzer.tables);
     // cg.emit(node);
     // let ins = cg.get_instructions();
@@ -66,6 +70,9 @@ fn main() {
     opcode_file.push_str(".z.opcodes");
     let mut mir_file = name.clone();
     mir_file.push_str(".z.mir");
+    let mut ir_file = name.clone();
+    ir_file.push_str(".z.ll");
+
     match overwrite_file(&node_file, node_struct) {
         Ok(()) => {}
         Err(e) => dpanic!("FS Error: {:?}", e),
@@ -74,6 +81,11 @@ fn main() {
         Ok(()) => {}
         Err(e) => dpanic!("FS Error: {:?}", e),
     }
+    match overwrite_file(&ir_file, format!("{}", ir_text)) {
+        Ok(()) => {}
+        Err(e) => dpanic!("FS Error: {:?}", e),
+    }
+    ir.compile(&name);
     // match overwrite_file(&opcode_file, format!("{:#?}", ins)) {
     //     Ok(()) => {}
     //     Err(e) => panic!("FS Error: {:?}", e),
