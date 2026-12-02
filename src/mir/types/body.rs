@@ -13,8 +13,9 @@ use crate::{
     },
 };
 
+#[derive(Clone)]
 pub struct Fun<'a> {
-    name: Option<String>,
+    pub name: Option<String>,
     pub body: BodyBuilder<'a>,
     pub sig: FnSig,
 }
@@ -69,6 +70,7 @@ impl<'a> Debug for Fun<'a> {
     }
 }
 
+#[derive(Clone)]
 pub struct BodyBuilder<'a> {
     sym_table: HashMap<SymbolRef, LocalId>,
     locals: Vec<LocalDecl>,

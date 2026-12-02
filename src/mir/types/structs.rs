@@ -35,6 +35,7 @@ pub type BlockId = usize;
 pub type LocalId = u32;
 pub type FnId = usize;
 
+#[derive(Clone)]
 pub struct LocalDecl {
     pub name: Option<String>,
     pub index: u32,
@@ -187,6 +188,7 @@ impl Debug for Constant {
     }
 }
 
+#[derive(Clone)]
 pub struct BasicBlock {
     pub stmts: Vec<Statement>,
     pub index: usize,

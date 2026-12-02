@@ -11,7 +11,7 @@ use crate::{
     parser::node::{BoundVar, DataType, Node, NodeDetails, SymbolRef},
 };
 
-mod types;
+pub mod types;
 
 /*
 fn max(_1: i32, _2: i32) -> i32 {
