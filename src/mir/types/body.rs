@@ -2,10 +2,12 @@ use std::{cell::RefCell, collections::HashMap, fmt::Debug, rc::Rc};
 
 use crate::{
     analyzer::symbol::SymbolTable,
-    dpanic, dprintln,
+    dpanic,
     mir::types::structs::{
-        BasicBlock, BinOp, BlockId, Constant, FnId, FnSig, Literal, LocalDecl, LocalId, Operand,
-        Rvalue, Statement, Terminator, Ty, UnOp,
+        BasicBlock,
+        BinOp::{self, Add, Sub},
+        BlockId, Constant, FnId, FnSig, Literal, LocalDecl, LocalId, Operand, Rvalue, Statement,
+        Terminator, Ty, UnOp,
     },
     parser::{
         node::{BoundVar, DataType, Node, SymbolRef},
@@ -48,6 +50,26 @@ impl<'a> Fun<'a> {
             sig,
         }
     }
+    pub fn build(&mut self, funs: HashMap<SymbolRef, FnId>, sigs: Vec<FnSig>) {
+        self.body.build(funs, sigs);
+        // WARNING: This process isn't needed because _start will call main not __global
+        // And __global is only for defining global constants
+        if self.name.is_some() && self.name == Some(String::from("__global")) {
+            let id = self.body.new_tmp(Ty::Void);
+            let block_id = self.body.blocks.len();
+            let return_block =
+                BasicBlock::new(Some(Terminator::Return { target: Some(id) }), block_id);
+            let terminator = Terminator::Call {
+                fun: String::from("main"),
+                args: vec![],
+                dest: id,
+                target: block_id,
+            };
+            self.body.get_block().terminator = Some(terminator);
+            self.body.blocks.push(return_block);
+            self.body.next_block();
+        }
+    }
 }
 impl<'a> Debug for Fun<'a> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -58,15 +80,28 @@ impl<'a> Debug for Fun<'a> {
         write!(f, "(")?;
         let it = self.sig.params.iter();
         let len = it.len();
-        for (i, param) in it.enumerate() {
-            if i == len - 1 {
-                write!(f, "{:?}", param)?;
+        let (params, locals) = self.body.locals.split_at(len);
+        for (i, param) in params.iter().enumerate() {
+            let name = if self.name.is_none() {
+                format_args!("_{}", param.index)
             } else {
-                write!(f, "{:?}, ", param)?;
+                format_args!("_{} debug({})", param.index, param.name.clone().unwrap())
+            };
+            if i == len - 1 {
+                write!(f, "{}: {:?}", name, param.ty)?;
+            } else {
+                write!(f, "{}: {:?}, ", name, param.ty)?;
             }
         }
-        write!(f, ")")?;
-        writeln!(f, " {:#?}", self.body)
+        writeln!(f, ") {{")?;
+        for local in locals {
+            for line in format!("{:#?}", local).lines() {
+                writeln!(f, "    {line}")?;
+            }
+        }
+        writeln!(f, "")?;
+        write!(f, "{:#?}", self.body)?;
+        write!(f, "}}")
     }
 }
 
@@ -160,12 +195,20 @@ impl<'a> BodyBuilder<'a> {
                         Some(e) => e,
                         None => dpanic!("How did this happen?: {:#?}", rv_op),
                     };
-                    let ty = self.get_ty_from_rvalue(&rv);
-                    let tmp = self.new_tmp(ty);
-                    // dprintln!("FF {:?}", rv.clone());
-                    let stmt = Statement::Assign(Operand::Ref(tmp), rv);
-                    self.get_block().stmts.push(stmt);
-                    Some(tmp)
+                    let tmp = match &rv {
+                        Rvalue::Use(operand) => match operand {
+                            Operand::Ref(e) | Operand::Copy(e) => e.clone(),
+                            Operand::Const(_) => {
+                                let ty = self.get_ty_from_rvalue(&rv);
+                                let tmp = self.new_tmp(ty);
+                                let stmt = Statement::Assign(Operand::Ref(tmp), rv);
+                                self.get_block().stmts.push(stmt);
+                                tmp
+                            }
+                        },
+                        _ => dpanic!("Unexpected value"),
+                    };
+                    Some(tmp.clone())
                 } else {
                     None
                 };
@@ -191,30 +234,7 @@ impl<'a> BodyBuilder<'a> {
             | Node::BooleanLit { .. }
             | Node::UnaryExpr { .. }
             | Node::BinaryExpr { .. }
-            | Node::CallExpr { .. } => Some(self.eval_rhs(node)),
-            //
-            Node::FunctionDecl { .. } => {
-                // let mut _compile_params = vec![];
-                // let mut _params = vec![];
-                // for arg in compile_params {
-                //     let dt = if arg.ty.is_none() {DataType::Void} else {
-                //         arg.ty.unwrap()
-                //     };
-                //     _compile_params.push(Ty::from_dt(dt));
-                // }
-                // for arg in params {
-                //     let dt = if arg.ty.is_none() {DataType::Void} else {
-                //         arg.ty.unwrap()
-                //     };
-                //     _params.push(Ty::from_dt(dt));
-                // }
-                // let ty = if decl.ty.is_none() {None} else {
-                //     Some(Ty::from_dt(decl.ty.unwrap()))
-                // };
-                // let sig = FnSig::new(_compile_params, _params, ty);
-                // self.sym_table
-                None
-            }
+            | Node::CallExpr { .. } => Some(Rvalue::Use(self.eval_oper(node))),
             Node::LetDecl { .. } | Node::ConstDecl { .. } => self.eval_decl(node),
             Node::AssignStmt { op, value, r, .. } => {
                 if *op == Operator::AssignNew {
@@ -248,11 +268,19 @@ impl<'a> BodyBuilder<'a> {
                         self.eval(stmt);
                     }
                 }
+                if (self.get_block().terminator.is_none()
+                    || !matches!(self.get_block().terminator, Some(Terminator::Return { .. })))
+                    && last.is_none()
+                {
+                    let id = self.new_tmp(Ty::Void);
+                    self.get_block().terminator = Some(Terminator::Return { target: Some(id) });
+                }
                 last
             }
             //
             Node::Empty => None,
             Node::Dynamic => None,
+            Node::FunctionDecl { .. } => None,
             Node::DataType(..) => dpanic!("This DataType shouldn't happen"),
             Node::Program { .. } => todo!("This Program shouldn't happen"),
         };
@@ -293,11 +321,13 @@ impl<'a> BodyBuilder<'a> {
                     } else {
                         Some(String::from(*name))
                     };
-                    let id = self.bind(sym, ty, _name);
-                    let v = self.eval_rhs(value);
-                    // dprintln!("VV {:?}:", v);
-                    let stmt = Statement::Assign(Operand::Ref(id), v);
-                    self.get_block().stmts.push(stmt);
+                    match self.eval_oper(value) {
+                        n => {
+                            let id = self.bind(sym, ty, _name);
+                            let stmt = Statement::Assign(Operand::Ref(id), Rvalue::Use(n));
+                            self.get_block().stmts.push(stmt);
+                        }
+                    }
                 }
             }
             _ => dpanic!("Shouldn't exist Decl"),
@@ -320,7 +350,7 @@ impl<'a> BodyBuilder<'a> {
         }
     }
     pub fn eval_oper(&mut self, node: &mut Box<Node<'a>>) -> Operand {
-        match &**node {
+        match &mut **node {
             Node::IntLit { .. } | Node::FloatLit { .. } | Node::BooleanLit { .. } => {
                 Operand::Const(self.eval_lit(node))
             }
@@ -338,30 +368,75 @@ impl<'a> BodyBuilder<'a> {
                 }
                 Operand::Ref(*id.unwrap())
             }
-            _ => dpanic!("SSS ERROR"),
-        }
-    }
-    pub fn eval_rhs(&mut self, node: &mut Box<Node<'a>>) -> Rvalue {
-        // dprintln!("Node: {:#?}", node);
-        match &mut **node {
-            Node::IntLit { .. }
-            | Node::FloatLit { .. }
-            | Node::BooleanLit { .. }
-            | Node::IdentExpr { .. } => Rvalue::Use(self.eval_oper(node)),
-            Node::UnaryExpr { op, node, .. } => {
-                let oper = self.eval_oper(node);
-                // dprintln!("Op: {:#?} {:#?}", op, oper);
-                // dprintln!("FW {:?}", oper.clone());
-                let v = self.eval_rvalue(Rvalue::UnaryOp(UnOp::from_op(*op), oper));
-                v
-            }
             Node::BinaryExpr {
                 op, left, right, ..
             } => {
                 let _left = self.eval_oper(left);
                 let _right = self.eval_oper(right);
-                self.eval_rvalue(Rvalue::BinaryOp(BinOp::from_op(*op), _left, _right))
+                if let Rvalue::Use(oper) =
+                    self.eval_rvalue(Rvalue::BinaryOp(BinOp::from_op(*op), _left, _right))
+                {
+                    oper
+                } else {
+                    dpanic!("SSS ERROR {:?}", node)
+                }
             }
+            Node::UnaryExpr { op, node, ty, .. } => match op {
+                Operator::PostIncrement
+                | Operator::PostDecrement
+                | Operator::PreIncrement
+                | Operator::PreDecrement => {
+                    let _ty = Ty::from_dt((*ty).unwrap());
+                    let copy_id = match self.eval_oper(node) {
+                        Operand::Ref(e) => e,
+                        Operand::Copy(e) => e,
+                        _ => {
+                            dpanic!("Cannot increment literal, please use variable instead");
+                        }
+                    };
+                    let binop = if *op == Operator::PostIncrement || *op == Operator::PreIncrement {
+                        Add
+                    } else {
+                        Sub
+                    };
+                    if matches!(*op, Operator::PostIncrement | Operator::PostDecrement) {
+                        let id = self.new_tmp(_ty.clone());
+                        self.get_block().stmts.push(Statement::Assign(
+                            Operand::Ref(id),
+                            Rvalue::Use(Operand::Copy(copy_id)),
+                        ));
+                        self.get_block().stmts.push(Statement::Assign(
+                            Operand::Ref(copy_id),
+                            Rvalue::BinaryOp(
+                                binop,
+                                Operand::Ref(copy_id),
+                                Operand::Const(Constant::new(Literal::Int(1), _ty)),
+                            ),
+                        ));
+                        Operand::Ref(id)
+                    } else {
+                        let rv = Rvalue::BinaryOp(
+                            binop,
+                            Operand::Ref(copy_id),
+                            Operand::Const(Constant::new(Literal::Int(1), _ty)),
+                        );
+                        self.get_block()
+                            .stmts
+                            .push(Statement::Assign(Operand::Ref(copy_id), rv));
+                        Operand::Copy(copy_id)
+                    }
+                }
+                _ => {
+                    let oper = self.eval_oper(node);
+                    if let Rvalue::Use(oper) =
+                        self.eval_rvalue(Rvalue::UnaryOp(UnOp::from_op(*op), oper))
+                    {
+                        oper
+                    } else {
+                        dpanic!("SSS ERROR {:?}", node)
+                    }
+                }
+            },
             Node::CallExpr { ident, args, r, .. } => {
                 if let Node::IdentExpr { name, .. } = &**ident {
                     // dprintln!("R CALL {:#?}", ident);
@@ -373,7 +448,7 @@ impl<'a> BodyBuilder<'a> {
                     {
                         let fn_id = self.fns.as_mut().unwrap().get(&sym);
                         if fn_id.is_none() {
-                            dprintln!("tables {:#?}", self.tables);
+                            // dprintln!("tables {:#?}", self.tables);
                             dpanic!("Function is not declared??")
                         }
                         let fn_ty = self.sigs.as_mut().unwrap()[*fn_id.unwrap()].clone();
@@ -401,11 +476,11 @@ impl<'a> BodyBuilder<'a> {
                     self.blocks.push(return_block);
                     self.next_block();
 
-                    return Rvalue::Use(Operand::Copy(return_local));
+                    return Operand::Ref(return_local);
                 }
                 dpanic!("RR")
             }
-            _ => dpanic!("Shouldn't exist RHS"),
+            _ => dpanic!("SSS ERROR {:?}", node),
         }
     }
     pub fn eval_lit(&mut self, node: &mut Box<Node<'a>>) -> Constant {
@@ -495,10 +570,6 @@ impl<'a> BodyBuilder<'a> {
 impl<'a> Debug for BodyBuilder<'a> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         if !f.alternate() {
-            write!(f, "{{")?;
-            for local in &self.locals {
-                write!(f, "{:?} ", local)?;
-            }
             for (i, block) in self.blocks.iter().enumerate() {
                 if i != self.terminator {
                     write!(f, "\n{:?}", block)?
@@ -507,13 +578,6 @@ impl<'a> Debug for BodyBuilder<'a> {
             return write!(f, "{:?}}}", self.blocks[self.terminator]);
         }
 
-        writeln!(f, "{{")?;
-        for local in &self.locals {
-            for line in format!("{:#?}", local).lines() {
-                writeln!(f, "    {line}")?;
-            }
-        }
-        writeln!(f, "")?;
         for (i, block) in self.blocks.iter().enumerate() {
             if i != self.terminator {
                 for line in format!("{:#?}", block).lines() {
@@ -524,6 +588,6 @@ impl<'a> Debug for BodyBuilder<'a> {
         for line in format!("{:#?}", self.blocks[self.terminator]).lines() {
             writeln!(f, "    {line}")?;
         }
-        write!(f, "}}")
+        Ok(())
     }
 }

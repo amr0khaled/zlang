@@ -38,6 +38,7 @@ pub struct Mir<'a> {
     fns_id: HashMap<SymbolRef, FnId>,
     fns_sig: Vec<FnSig>,
     pub fns: Vec<Fun<'a>>,
+    order: Vec<String>,
 }
 
 impl<'a> Mir<'a> {
@@ -46,12 +47,17 @@ impl<'a> Mir<'a> {
             fns: vec![],
             fns_id: HashMap::new(),
             fns_sig: vec![],
+            order: vec![],
         }
     }
     pub fn eval_fun(&mut self, flat: &mut HashMap<String, Node<'a>>, node: &Box<Node<'a>>) {
         match &**node {
             Node::FunctionDecl { decl, block, .. } => {
-                flat.insert(decl.ident.to_string(), (**node).clone());
+                let name = decl.ident.to_string();
+                if !flat.contains_key(&name) {
+                    self.order.push(name.clone());
+                }
+                flat.insert(name, (**node).clone());
                 self.eval_fun(flat, block);
             }
             Node::Block { statements, .. } => {
@@ -70,6 +76,10 @@ impl<'a> Mir<'a> {
                 match &**n {
                     Node::FunctionDecl { decl, block, .. } => {
                         let name = String::from(decl.ident);
+                        // dprintln!("name {}", name);
+                        if !flat.contains_key(&name) {
+                            self.order.push(name.clone());
+                        }
                         flat.insert(name.clone(), (**n).clone());
                         self.eval_fun(&mut flat, block);
                     }
@@ -99,42 +109,46 @@ impl<'a> Mir<'a> {
                 kind: "",
                 info: NodeDetails::new(0, 0, TokenType::Function),
             };
-            flat.insert(String::from("__global"), global_fun);
+            let name = String::from("__global");
+            self.order.push(name.clone());
+            flat.insert(name, global_fun);
         }
         flat
     }
     pub fn build(&mut self, node: &mut Box<Node<'a>>, tables: Vec<Rc<RefCell<SymbolTable<'a>>>>) {
         let mutual_tables = Rc::new(RefCell::new(tables));
-        let fns;
+        let mut fns;
         {
             fns = self.flatten_fns(node)
         };
-        dprintln!("Funs: {:#?}", fns.keys());
+        // dprintln!("Funs: {:#?} {}", self.order, fns.len());
         let mut _funs: Vec<Fun<'_>> = vec![];
-        for (_, fun) in fns {
-            let mut _fun: Fun<'a>;
-            if let Node::FunctionDecl {
-                params,
-                block,
-                decl,
-                ..
-            } = fun
-            {
-                if params.len() <= 0 {
-                    _fun = Fun::new(&decl, block, Rc::clone(&mutual_tables));
-                } else {
-                    _fun = Fun::new_args(&decl, &params, block, Rc::clone(&mutual_tables));
+        for k in self.order.iter() {
+            if let Some(fun) = fns.remove(k) {
+                let mut _fun: Fun<'a>;
+                if let Node::FunctionDecl {
+                    params,
+                    block,
+                    decl,
+                    ..
+                } = fun
+                {
+                    if params.len() <= 0 {
+                        _fun = Fun::new(&decl, block, Rc::clone(&mutual_tables));
+                    } else {
+                        _fun = Fun::new_args(&decl, &params, block, Rc::clone(&mutual_tables));
+                    }
+                    // signatures.borrow_mut().push(_fun.sig.clone());
+                    self.fns_sig.push(_fun.sig.clone());
+                    let id = self.fns_sig.len() - 1;
+                    self.fns_id.insert(decl.r.unwrap(), id);
+                    _funs.push(_fun);
                 }
-                // signatures.borrow_mut().push(_fun.sig.clone());
-                self.fns_sig.push(_fun.sig.clone());
-                let id = self.fns_sig.len() - 1;
-                self.fns_id.insert(decl.r.unwrap(), id);
-                _funs.push(_fun);
             }
         }
         // dprintln!("fns: {:#?}", self.fns_id);
         for _fn in _funs.iter_mut() {
-            _fn.body.build(self.fns_id.clone(), self.fns_sig.clone());
+            _fn.build(self.fns_id.clone(), self.fns_sig.clone());
         }
         self.fns = _funs;
     }

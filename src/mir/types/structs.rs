@@ -395,7 +395,7 @@ impl Debug for Ty {
             Self::Float32 => write!(f, "f32"),
             Self::Float64 => write!(f, "f64"),
             Self::Boolean => write!(f, "bool"),
-            Self::Void => write!(f, ""),
+            Self::Void => write!(f, "()"),
             Self::Fn(arg0) => arg0.fmt(f),
         }
     }
