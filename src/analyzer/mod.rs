@@ -420,7 +420,7 @@ impl<'a> Analyzer<'a> {
                 let name: &str;
                 let mangled;
                 if let Node::IdentExpr { name: _name, .. } = &mut **ident {
-                    mangled = if self.fn_path.is_empty() || _name.contains("::") {
+                    mangled = if !self.fn_path.is_empty() || _name.contains("::") {
                         _name.to_string()
                     } else {
                         format!("{}::{}", self.fn_path.join("::"), _name)
