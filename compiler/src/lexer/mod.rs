@@ -1,4 +1,5 @@
-use crate::{lexer::types::TokenType, util::Iter};
+use crate::lexer::types::TokenType;
+use z_common::util::Iter;
 
 pub mod types;
 

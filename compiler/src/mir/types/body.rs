@@ -1,8 +1,9 @@
 use std::{cell::RefCell, collections::HashMap, fmt::Debug, rc::Rc};
 
+use z_common::dpanic;
+
 use crate::{
     analyzer::symbol::SymbolTable,
-    dpanic,
     mir::types::structs::{
         BasicBlock,
         BinOp::{self, Add, Sub},

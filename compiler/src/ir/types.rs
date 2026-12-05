@@ -1,7 +1,6 @@
-use crate::{
-    dpanic,
-    mir::types::structs::{FnSig, Ty},
-};
+use z_common::dpanic;
+
+use crate::mir::types::structs::{FnSig, Ty};
 
 pub enum IrTy {
     Void,

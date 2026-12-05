@@ -1,4 +1,9 @@
-use crate::{parser::node::Node, *};
+use z_common::dpanic;
+
+use crate::{
+    analyzer::Analyzer,
+    parser::{Parser, node::Node},
+};
 
 fn run(line: &'_ str) -> Box<Node<'_>> {
     let mut parser = Parser::new(line);
@@ -227,6 +232,8 @@ mod scopes {
 }
 
 mod functions {
+    use z_common::dprintln;
+
     use super::*;
 
     #[test]
@@ -431,8 +438,9 @@ mod types {
     }
 }
 mod operations {
-    use super::*;
     use crate::parser::ops::Operator;
+
+    use super::*;
 
     const LOGICAL_OPS: &[(&str, Operator)] = &[("&&", Operator::And), ("||", Operator::Or)];
     const BINARY_OPS: &[(&str, Operator)] = &[

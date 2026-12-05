@@ -1,22 +1,11 @@
 use std::env;
 
 use env_logger::{Builder, Env};
-
-use crate::{
-    analyzer::Analyzer,
-    ir::LlvmIr,
-    mir::Mir,
-    parser::Parser,
+use z_common::{
+    dpanic,
     util::{overwrite_file, read_file},
 };
-
-pub mod analyzer;
-// mod cg;
-mod ir;
-mod lexer;
-mod mir;
-pub mod parser;
-pub mod util;
+use zc::{analyzer::Analyzer, ir::LlvmIr, mir::Mir, parser::Parser};
 
 // TODO: Fix it
 // fn syscall<>(num: u64, arg1: A1, arg2: A2, arg3: A3) -> String {
@@ -85,7 +74,7 @@ fn main() {
         Ok(()) => {}
         Err(e) => dpanic!("FS Error: {:?}", e),
     }
-    ir.compile(&name);
+    let _ = ir.compile(&name);
     // match overwrite_file(&opcode_file, format!("{:#?}", ins)) {
     //     Ok(()) => {}
     //     Err(e) => panic!("FS Error: {:?}", e),

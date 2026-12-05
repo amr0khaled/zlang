@@ -2,7 +2,6 @@ use std::{cell::RefCell, collections::HashMap, fmt::Debug, rc::Rc};
 
 use crate::{
     analyzer::symbol::SymbolTable,
-    dprintln,
     lexer::types::TokenType,
     mir::types::{
         body::Fun,
@@ -10,6 +9,7 @@ use crate::{
     },
     parser::node::{BoundVar, DataType, Node, NodeDetails, SymbolRef},
 };
+use z_common::dprintln;
 
 pub mod types;
 

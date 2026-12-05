@@ -22,9 +22,10 @@ fn max(_1: i32, _2: i32) -> i32 {
 
 use std::fmt::{Debug, Result};
 
+use z_common::dpanic;
+
 use crate::{
     analyzer::symbol::SymbolType,
-    dpanic,
     parser::{
         node::{BoundVar, DataType},
         ops::Operator,

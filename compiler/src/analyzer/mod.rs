@@ -8,7 +8,6 @@ use crate::{
         },
         symbol::{Symbol, SymbolTable, SymbolType},
     },
-    dpanic, dprintln,
     parser::{
         node::{
             DataType,
@@ -18,6 +17,7 @@ use crate::{
         ops::Operator,
     },
 };
+use z_common::{dpanic, dprintln};
 pub mod scope;
 pub mod symbol;
 

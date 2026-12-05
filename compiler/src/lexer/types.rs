@@ -1,4 +1,4 @@
-use crate::iterative_num;
+use z_common::iterative_num;
 
 iterative_num! {
 #[derive(Debug, PartialEq, Eq)]

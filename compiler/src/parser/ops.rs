@@ -1,5 +1,6 @@
+use z_common::iterative_num;
+
 use crate::{
-    iterative_num,
     lexer::types::TokenType,
     parser::ops::Operator::{
         EndArithmatic, EndAssign, EndBinary, EndComparison, EndLogical, EndUnaryOp,

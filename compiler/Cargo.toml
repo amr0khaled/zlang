@@ -1,0 +1,16 @@
+[package]
+name = "zc"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+env_logger = "0.11.11"
+log = {version = "0.4.34", features = ["release_max_level_trace", "std", "max_level_trace"]}
+rand = "0.10.2"
+z-common = {workspace = true}
+
+[dev-dependencies]
+pretty_assertions = "1.4"
+
+[lints]
+workspace = true
