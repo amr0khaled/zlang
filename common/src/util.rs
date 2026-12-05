@@ -45,9 +45,34 @@ impl<'a> Iter<'a> {
         self.get_char(self.current + cur)
     }
     pub fn peekn(&mut self, i: usize) -> char {
-        self.get_char(self.current + i)
+        self.src[self.current..].chars().nth(i).unwrap_or('\0')
     }
 }
+pub struct LineTable {
+    line_starts: Vec<usize>,
+}
+
+impl LineTable {
+    pub fn new(src: &str) -> Self {
+        let mut line_starts = vec![0];
+        for (idx, b) in src.bytes().enumerate() {
+            if b == b'\n' {
+                line_starts.push(idx + 1);
+            }
+        }
+        Self { line_starts }
+    }
+    pub fn line_and_utf16_col(&self, src: &str, byte_offset: usize) -> (u32, u32) {
+        let line = self
+            .line_starts
+            .partition_point(|&start| start <= byte_offset)
+            - 1;
+        let line_start = self.line_starts[line];
+        let utf16_col = src[line_start..byte_offset].encode_utf16().count() as u32;
+        (line as u32, utf16_col)
+    }
+}
+
 #[macro_export]
 macro_rules! iterative_num {
     (

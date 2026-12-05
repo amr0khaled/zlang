@@ -2,12 +2,14 @@ use dashmap::DashMap;
 use line_index::{LineCol, LineIndex, TextRange, TextSize};
 use std::ops::Range;
 use tower_lsp::jsonrpc::Result;
-use tower_lsp::lsp_types::*;
+use tower_lsp::lsp_types::{self, *};
 use tower_lsp::{Client, LanguageServer, LspService, Server};
 use zc::analyzer::Analyzer;
-
+use zc::lexer::types::TokenType;
 // Replace these imports with your actual compiler module paths/types
 use zc::{analyzer, lexer, parser};
+
+use crate::map_token::map_token_type;
 
 /// Cached analysis state for a single open file
 struct DocumentState {
@@ -18,11 +20,21 @@ struct DocumentState {
     // ast: parser::Ast,
     // symbols: sema::SymbolTable,
 }
+mod map_token;
 
 struct Backend {
     client: Client,
     documents: DashMap<Url, DocumentState>,
 }
+const LEGEND_TYPES: &[SemanticTokenType] = &[
+    SemanticTokenType::KEYWORD,  // 0
+    SemanticTokenType::NUMBER,   // 1
+    SemanticTokenType::STRING,   // 2
+    SemanticTokenType::OPERATOR, // 3
+    SemanticTokenType::VARIABLE, // 4 (identifiers)
+    SemanticTokenType::COMMENT,  // 5
+    SemanticTokenType::TYPE,     // 6
+];
 
 #[tower_lsp::async_trait]
 impl LanguageServer for Backend {
@@ -33,8 +45,21 @@ impl LanguageServer for Backend {
                 text_document_sync: Some(TextDocumentSyncCapability::Kind(
                     TextDocumentSyncKind::FULL,
                 )),
-                hover_provider: Some(HoverProviderCapability::Simple(true)),
-                definition_provider: Some(OneOf::Left(true)),
+                semantic_tokens_provider: Some(
+                    SemanticTokensServerCapabilities::SemanticTokensOptions(
+                        SemanticTokensOptions {
+                            legend: SemanticTokensLegend {
+                                token_types: LEGEND_TYPES.to_vec(),
+                                token_modifiers: vec![],
+                            },
+                            full: Some(SemanticTokensFullOptions::Bool(true)),
+                            range: None,
+                            ..Default::default()
+                        },
+                    ),
+                ),
+                // hover_provider: Some(HoverProviderCapability::Simple(true)),
+                // definition_provider: Some(OneOf::Left(true)),
                 ..Default::default()
             },
             server_info: Some(ServerInfo {
@@ -48,6 +73,63 @@ impl LanguageServer for Backend {
         self.client
             .log_message(MessageType::INFO, "z-lsp initialized")
             .await;
+    }
+    async fn semantic_tokens_full(
+        &self,
+        params: SemanticTokensParams,
+    ) -> Result<Option<SemanticTokensResult>> {
+        let uri = &params.text_document.uri;
+        let Some(doc) = self.documents.get(uri) else {
+            return Ok(None);
+        };
+
+        let mut tokenizer = lexer::Tokenizer::new(&doc.source);
+        let mut data = Vec::new();
+        let mut prev_line: u32 = 0;
+        let mut prev_col: u32 = 0;
+
+        loop {
+            let token = tokenizer.next_token();
+            if token.kind == TokenType::EOF {
+                break;
+            }
+
+            let Some(token_type) = map_token_type(&token.kind) else {
+                continue;
+            };
+
+            // Convert your 1-indexed line/col to 0-indexed LSP coordinates
+            // (remove `- 1` if your lexer already starts at 0)
+            let length = token.pointer.chars().count() as u32;
+            let line = (token.line as u32).saturating_sub(1);
+            let col = (token.col as u32).saturating_sub(1);
+
+            if length == 0 {
+                continue;
+            }
+
+            let delta_line = line.saturating_sub(prev_line);
+            let delta_start = if delta_line == 0 {
+                col.saturating_sub(prev_col)
+            } else {
+                col
+            };
+
+            data.push(SemanticToken {
+                delta_line,
+                delta_start,
+                length,
+                token_type,
+                token_modifiers_bitset: 0,
+            });
+
+            prev_line = line;
+            prev_col = col;
+        }
+        Ok(Some(SemanticTokensResult::Tokens(SemanticTokens {
+            result_id: None,
+            data,
+        })))
     }
 
     async fn did_open(&self, params: DidOpenTextDocumentParams) {
@@ -103,22 +185,22 @@ impl Backend {
         let line_index = LineIndex::new(&source);
         let mut diagnostics = Vec::new();
 
-        // 1. Run your compiler frontend (adapt signatures to your crate)
-        let parser = parser::Parser::new(&source);
-        let ast = Box::new(parser.parse());
-        let analyzer = Analyzer::new();
-        let d = analyzer.scope_check(&mut ast);
+        // // 1. Run your compiler frontend (adapt signatures to your crate)
+        // let parser = parser::Parser::new(&source);
+        // let ast = Box::new(parser.parse());
+        // let analyzer = Analyzer::new();
+        // let d = analyzer.scope_check(&mut ast);
 
-        // 2. Convert compiler errors (byte spans) into LSP Diagnostics
-        for err in parse_errors.into_iter().chain(sema_errors) {
-            diagnostics.push(Diagnostic {
-                range: byte_span_to_lsp_range(&line_index, err.span),
-                severity: Some(DiagnosticSeverity::ERROR),
-                source: Some("z".to_string()),
-                message: err.message,
-                ..Default::default()
-            });
-        }
+        // // 2. Convert compiler errors (byte spans) into LSP Diagnostics
+        // for err in parse_errors.into_iter().chain(sema_errors) {
+        //     diagnostics.push(Diagnostic {
+        //         range: byte_span_to_lsp_range(&line_index, err.span),
+        //         severity: Some(DiagnosticSeverity::ERROR),
+        //         source: Some("z".to_string()),
+        //         message: err.message,
+        //         ..Default::default()
+        //     });
+        // }
 
         // 3. Cache document state for queries (hover, definition, completion)
         self.documents
@@ -128,6 +210,7 @@ impl Backend {
         self.client
             .publish_diagnostics(uri, diagnostics, None)
             .await;
+        let _ = self.client.semantic_tokens_refresh().await;
     }
 }
 
