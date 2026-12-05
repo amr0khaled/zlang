@@ -114,7 +114,7 @@ impl<'a> Tokenizer<'a> {
                 self.advance_by(1);
                 self.line += 1;
                 self.col = 1;
-                Some(self.tokenize(TokenType::EOL, 1))
+                Some(self.tokenize(TokenType::EOL, 0))
             }
             ':' => {
                 self.advance_by(1);
