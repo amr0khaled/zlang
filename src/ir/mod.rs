@@ -131,6 +131,7 @@ impl<'a> LlvmIr<'a> {
             return Err(());
         }
         let lld_child = Command::new("ld.lld")
+            .arg(if cfg!(is_release) { "--strip-all" } else { "" })
             .arg(format!("{}.o", output))
             .arg("-o")
             .arg(format!("{}", output))
