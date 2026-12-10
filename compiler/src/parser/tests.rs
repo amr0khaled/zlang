@@ -1,3 +1,5 @@
+use z_common::dpanic;
+
 use super::node::NodeDetails;
 use super::*;
 
@@ -70,6 +72,7 @@ fn clear_info(node: &mut Node<'_>) {
                 clear_info(s);
             }
         }
+        Node::Error { err } => dpanic!("Err: {:?}", err),
     }
 }
 fn assert_node(expected: &Node, actual: &Node) {
@@ -295,7 +298,7 @@ fn assert_bound(expected: &BoundVar, actual: &BoundVar) {
 #[cfg(test)]
 mod declaration_tests {
 
-    use crate::parser::node::DataType::Signed32;
+    use crate::parser::dt::DataType::Signed32;
 
     use super::*;
     const PRIMITIVE_TYPES: &[(&str, DataType)] = &[
@@ -458,7 +461,7 @@ mod declaration_tests {
 #[cfg(test)]
 mod operations {
 
-    use crate::parser::node::DataType::Signed32;
+    use crate::parser::dt::DataType::Signed32;
 
     use super::*;
     const BINARY_OPS: &[(&str, Operator)] = &[
@@ -704,7 +707,7 @@ a {} 4;",
 }
 #[cfg(test)]
 mod functions {
-    use crate::parser::node::DataType::Signed32;
+    use crate::parser::dt::DataType::Signed32;
 
     use super::*;
 

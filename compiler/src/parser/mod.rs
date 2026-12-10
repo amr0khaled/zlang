@@ -7,10 +7,13 @@ use crate::{
         types::TokenType::{self, SemiColon},
     },
     parser::{
-        node::{BoundVar, DataType, Node, NodeDetails},
+        dt::DataType,
+        node::{BoundVar, Node, NodeDetails},
         ops::{Operator, get_pred},
     },
 };
+pub mod dt;
+pub mod error;
 pub mod node;
 pub mod ops;
 
