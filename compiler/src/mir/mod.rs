@@ -7,7 +7,10 @@ use crate::{
         body::Fun,
         structs::{FnId, FnSig},
     },
-    parser::node::{BoundVar, DataType, Node, NodeDetails, SymbolRef},
+    parser::{
+        dt::DataType,
+        node::{BoundVar, Node, NodeDetails, SymbolRef},
+    },
 };
 use z_common::dprintln;
 

@@ -337,7 +337,8 @@ mod types {
     use crate::{
         lexer::types::TokenType,
         parser::{
-            node::{BoundVar, DataType, NodeDetails, SymbolRef},
+            dt::DataType,
+            node::{BoundVar, NodeDetails, SymbolRef},
             ops::Operator,
         },
     };
