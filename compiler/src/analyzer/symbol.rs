@@ -1,6 +1,6 @@
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
-use crate::{analyzer::gen_ident_id, parser::node::DataType};
+use crate::{analyzer::gen_ident_id, parser::dt::DataType};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum SymbolType {

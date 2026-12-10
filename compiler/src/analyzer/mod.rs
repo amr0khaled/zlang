@@ -9,8 +9,8 @@ use crate::{
         symbol::{Symbol, SymbolTable, SymbolType},
     },
     parser::{
+        dt::DataType,
         node::{
-            DataType,
             Node::{self},
             SymbolRef,
         },
@@ -475,7 +475,9 @@ impl<'a> Analyzer<'a> {
                 }
             }
             Node::Empty => None,
-            //_ => SymbolType::Void,
+            Node::Error { err } => {
+                dpanic!("{:?}", err)
+            } //_ => SymbolType::Void,
         }
     }
 }
