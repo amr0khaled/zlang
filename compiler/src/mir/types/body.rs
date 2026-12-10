@@ -11,7 +11,8 @@ use crate::{
         Terminator, Ty, UnOp,
     },
     parser::{
-        node::{BoundVar, DataType, Node, SymbolRef},
+        dt::DataType,
+        node::{BoundVar, Node, SymbolRef},
         ops::Operator,
     },
 };
@@ -279,11 +280,9 @@ impl<'a> BodyBuilder<'a> {
                 last
             }
             //
-            Node::Empty => None,
-            Node::Dynamic => None,
-            Node::FunctionDecl { .. } => None,
             Node::DataType(..) => dpanic!("This DataType shouldn't happen"),
             Node::Program { .. } => todo!("This Program shouldn't happen"),
+            _ => None,
         };
         // dprintln!("v {:#?}", v);
         v

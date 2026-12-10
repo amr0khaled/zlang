@@ -26,10 +26,7 @@ use z_common::dpanic;
 
 use crate::{
     analyzer::symbol::SymbolType,
-    parser::{
-        node::{BoundVar, DataType},
-        ops::Operator,
-    },
+    parser::{dt::DataType, node::BoundVar, ops::Operator},
 };
 
 pub type BlockId = usize;
