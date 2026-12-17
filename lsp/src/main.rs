@@ -28,6 +28,11 @@ struct DocumentState {
     // ast: Box<parser::node::Node<'a>>,
     // symbols: sema::SymbolTable,
 }
+<<<<<<< Updated upstream
+=======
+<<<<<<< Updated upstream
+=======
+>>>>>>> Stashed changes
 mod map_token;
 
 struct Backend {
@@ -227,7 +232,11 @@ impl LanguageServer for Backend {
     }
 }
 fn check_ast_for_funs<'a, 'b>(
+<<<<<<< Updated upstream
     n: &'a Box<Node<'a>>,
+=======
+    n: &'a Box<Node>,
+>>>>>>> Stashed changes
     fn_decls: &'b mut HashSet<(u32, u32)>,
     fn_calls: &'b mut HashSet<(u32, u32)>,
     fn_refs: &'b mut HashMap<(u32, usize), (u32, u32)>,
@@ -275,7 +284,11 @@ fn check_ast_for_funs<'a, 'b>(
         _ => {}
     }
 }
+<<<<<<< Updated upstream
 fn check_ast_for_errors<'a, 'b>(n: &'a Box<Node<'a>>, errors: &'b mut Vec<&'a Box<Node<'a>>>) {
+=======
+fn check_ast_for_errors<'a, 'b>(n: &'a Box<Node>, errors: &'b mut Vec<&'a Box<Node>>) {
+>>>>>>> Stashed changes
     match &**n {
         Node::Block { statements, .. } | Node::Program { statements, .. } => {
             for stmt in statements {
@@ -476,3 +489,7 @@ async fn main() {
 
 #[cfg(test)]
 mod tests;
+<<<<<<< Updated upstream
+=======
+>>>>>>> Stashed changes
+>>>>>>> Stashed changes
