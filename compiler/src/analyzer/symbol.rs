@@ -58,7 +58,7 @@ impl SymbolType {
             DataType::Float64 => Some(Self::Float64),
             DataType::Boolean => Some(Self::Boolean),
             DataType::Dynamic => Some(Self::Uninitialized),
-            DataType::Void => None,
+            _ => None,
         }
     }
 }
@@ -108,3 +108,6 @@ impl<'a> Symbol<'a> {
         self.depth
     }
 }
+
+unsafe impl<'a> Sync for Symbol<'a> {}
+unsafe impl<'a> Send for Symbol<'a> {}

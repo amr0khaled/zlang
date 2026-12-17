@@ -8,6 +8,7 @@ use crate::{
     },
     parser::{
         dt::DataType,
+        error::{DataTypeError, ParserError, Span},
         node::{BoundVar, Node, NodeDetails},
         ops::{Operator, get_pred},
     },
@@ -18,12 +19,17 @@ pub mod node;
 pub mod ops;
 
 macro_rules! expect {
+    ($current:ident, &[ $( $item:expr ),* $(,)? ] $(,)?) => {{
+        let expected: &[_] = &[ $( $item ),* ];
+        expected.iter().find(|item| **item == $current)
+    }};
     ($self:ident, $patt:pat $(if $guard:expr)? $(,)?) => {{
         let got = $self.next();
+        let line = got.line;
         let kind = got.kind;
         match kind {
-            $patt $(if $guard)? => got,
-            d => panic!("Line {}: Syntax Error: Expected {:#?}, but got {:#?}", got.line, stringify!($patt), d)
+            $patt $(if $guard)? => (Some(got), None),
+            d => (None, Some(syntax_error!(got, format!("Line {}: Syntax Error: Expected {:#?}, but got {:#?}", line, stringify!($patt), d))))
         }
     }};
     ($self:ident, $fn:path) => {
@@ -94,6 +100,9 @@ impl<'a> Parser<'a> {
         while self.peek().kind != TokenType::EOF {
             let (stmt, _, _) = self.parse_statement();
             if !matches!(stmt, Node::Empty) {
+                if matches!(stmt, Node::Error { .. }) {
+                    self.next();
+                }
                 stmts.push(Box::new(stmt));
             }
         }
@@ -103,7 +112,6 @@ impl<'a> Parser<'a> {
         }
     }
     pub fn parse_statement(&mut self) -> (Node<'a>, TokenType, Option<NodeDetails>) {
-        let info = Node::info(self.peek());
         let stmt = match self.peek().kind {
             // ##### KEYWORDS
             TokenType::Let => self.parse_let(),
@@ -122,39 +130,69 @@ impl<'a> Parser<'a> {
                 self.next();
                 Node::Empty
             }
-            t => syntax_error!("Unexpected token '{:?}'", t),
+            tt => {
+                let t = self.peek();
+                syntax_error!(t, format!("Unexpected token '{:?}'", tt))
+            }
         };
+        if let Node::Error { .. } = stmt {
+            dprintln!("SS");
+            return (stmt, self.peek().kind, None);
+        }
         let mut _info = None;
         let needs_terminator = !matches!(
             stmt,
             Node::FunctionDecl { .. } | Node::Block { .. } | Node::Empty
         );
+        let t = self.peek();
         let term = if !needs_terminator {
+            _info = Some(Node::info(t));
             TokenType::EOL
-        } else if self.peek().kind == TokenType::CloseBracket {
-            _info = Some(Node::info(self.peek()));
+        } else if t.kind == TokenType::CloseBracket {
+            _info = Some(Node::info(t));
             TokenType::CloseBracket
         } else {
             // dprintln!("WHAT?: {:?}", self.peek().kind);
-            self.expect_one_of(&[TokenType::EOL, TokenType::SemiColon, TokenType::EOF])
-                .unwrap()
-                .kind
+            _info = Some(Node::info(t));
+            let k = t.kind;
+            let tok = expect!(k, &[TokenType::EOL, TokenType::SemiColon, TokenType::EOF]);
+            if tok.is_none() {
+                return (
+                    syntax_error!(t, format!("Expected a terminator found '{:?}'", t.kind)),
+                    TokenType::EOF,
+                    None,
+                );
+            }
+            tok.unwrap().clone()
         };
-        (stmt, term, Some(info))
+        (stmt, term, _info)
     }
     fn parse_let(&mut self) -> Node<'a> {
-        let tok = expect!(self, TokenType::Let);
-        let info = Node::info(&tok);
-        let mut bound = self.parse_ident();
+        // format!("Line {}: Syntax Error: Expected {:#?}, but got {:#?}", got.line, stringify!($patt), d)
+        let (tok, _) = expect!(self, TokenType::Let);
+        let info = Node::info(&tok.unwrap());
+        let (bound_op, is_error) = self.parse_ident();
+        if is_error.is_some() {
+            return is_error.unwrap();
+        }
+        let mut bound = bound_op.unwrap();
         let mut ty = None;
         if self.peek().kind == TokenType::Colon {
-            ty = Some(self.parse_definition());
+            let _ty = self.parse_definition();
+            if let DataType::Error(err) = _ty {
+                let err = ParserError::from_dt_error(err);
+                return Node::Error { err };
+            }
+            ty = Some(_ty);
         }
         bound.ty = ty;
         let value;
         if self.peek().kind == TokenType::Assign {
             self.next();
             value = self.parse_expr();
+            if let Node::Error { .. } = value {
+                return value;
+            }
         } else {
             value = Node::Empty;
         }
@@ -166,19 +204,33 @@ impl<'a> Parser<'a> {
         }
     }
     fn parse_const(&mut self) -> Node<'a> {
-        let tok;
         // TODO: Add condition to consume static here
         //let mut is_static = false;
         //if self.peek().kind == TokenType::Static {
         //    tok = expect!(self, TokenType::Static);
         //}
         //
-        tok = expect!(self, TokenType::Const);
-        let info = Node::info(&tok);
-        let mut bound = self.parse_ident();
-        bound.ty = Some(self.parse_definition());
-        expect!(self, TokenType::Assign);
+        let (tok, _) = expect!(self, TokenType::Const);
+        let info = Node::info(&tok.unwrap());
+        let (bound_op, is_error) = self.parse_ident();
+        if is_error.is_some() {
+            return is_error.unwrap();
+        }
+        let mut bound = bound_op.unwrap();
+        let ty = self.parse_definition();
+        if let DataType::Error(err) = ty {
+            let err = ParserError::from_dt_error(err);
+            return Node::Error { err };
+        }
+        bound.ty = Some(ty);
+        let (_, is_error) = expect!(self, TokenType::Assign);
+        if is_error.is_some() {
+            return is_error.unwrap();
+        }
         let value = self.parse_expr();
+        if let Node::Error { .. } = value {
+            return value;
+        }
         Node::ConstDecl {
             decl: bound,
             value: Box::new(value),
@@ -187,17 +239,32 @@ impl<'a> Parser<'a> {
         }
     }
     fn parse_func(&mut self) -> Node<'a> {
-        let tok = expect!(self, TokenType::Function);
-        let info = Node::info(&tok);
-        let mut bound = self.parse_ident();
+        let (tok, _) = expect!(self, TokenType::Function);
+        let info = Node::info(&tok.unwrap());
+        let (bound_op, is_error) = self.parse_ident();
+        if is_error.is_some() {
+            return is_error.unwrap();
+        }
+
+        let mut bound = bound_op.unwrap();
         let mut return_ty = None;
-        let mut params = vec![];
         if self.peek().kind == TokenType::Colon {
-            return_ty = Some(self.parse_definition());
+            let ty = self.parse_definition();
+            if let DataType::Error(err) = ty {
+                let err = ParserError::from_dt_error(err);
+                return Node::Error { err };
+            }
+            return_ty = Some(ty);
         }
         bound.ty = return_ty;
-        expect!(self, TokenType::OpenParenthese);
-        params = self.parse_params();
+        let (_, is_error) = expect!(self, TokenType::OpenParenthese);
+        if is_error.is_some() {
+            return is_error.unwrap();
+        }
+        let (params, is_error) = self.parse_params();
+        if is_error.is_some() {
+            return is_error.unwrap();
+        }
         // dprintln!("PEEK BLOCK: {:?}", self.peek().kind);
         let mut block = self.parse_block();
         if let Node::Block { is_body, .. } = &mut block {
@@ -211,14 +278,22 @@ impl<'a> Parser<'a> {
             info,
         }
     }
-    fn parse_params(&mut self) -> Vec<BoundVar<'a>> {
+    fn parse_params(&mut self) -> (Vec<BoundVar<'a>>, Option<Node<'a>>) {
         let mut params: Vec<BoundVar<'a>> = vec![];
         while self.peek().kind != TokenType::CloseParenthese {
             if self.peek().kind == TokenType::EOF {
-                syntax_error!("Unclosed parameter list");
+                let tok = self.peek();
+                return (vec![], Some(syntax_error!(tok, "Unclosed parameter list")));
             }
-            let mut ident = self.parse_ident();
+            let (ident_op, is_error) = self.parse_ident();
+            if is_error.is_some() {
+                return (vec![], is_error);
+            }
+            let mut ident = ident_op.unwrap();
             let ty = self.parse_definition();
+            if is_error.is_some() {
+                return (vec![], is_error);
+            }
             ident.ty = Some(ty);
             params.push(ident);
             match self.peek().kind {
@@ -229,22 +304,28 @@ impl<'a> Parser<'a> {
 
                 _ => {
                     let tok = self.next();
-                    let info = Node::info(&tok);
-                    syntax_error!(info, "Unexpected '{:?}'", tok.kind);
+                    let k = tok.kind;
+                    return (
+                        vec![],
+                        Some(syntax_error!(tok, format!("Unexpected '{:?}'", k))),
+                    );
                 }
             };
         }
         self.next();
-        return params;
+        return (params, None);
     }
-    fn parse_args(&mut self) -> Vec<Box<Node<'a>>> {
+    fn parse_args(&mut self) -> (Vec<Box<Node<'a>>>, Option<Node<'a>>) {
         let mut args: Vec<Box<Node<'a>>> = vec![];
-        // dprintln!("LOOP: {:?} {:?}", self.peek().kind, condition_token);
         while self.peek().kind != TokenType::CloseParenthese {
             if self.peek().kind == TokenType::EOF {
-                syntax_error!("Unclosed argument list");
+                let t = self.peek();
+                return (vec![], Some(syntax_error!(t, "Unclosed argument list")));
             }
             let arg = self.parse_expr();
+            if let Node::Error { .. } = arg {
+                return (vec![], Some(arg));
+            }
             args.push(Box::new(arg));
             match self.peek().kind {
                 TokenType::Comma => {
@@ -253,16 +334,19 @@ impl<'a> Parser<'a> {
                 x if x == TokenType::CloseParenthese => {}
                 _ => {
                     let tok = self.next();
-                    let info = Node::info(&tok);
+                    let k = tok.kind;
                     // if x == TokenType::Colon {
                     //     syntax_error!(info, "Unexpected 'Colon', this argument cannot be casted");
                     // }
-                    syntax_error!(info, "Unexpected '{:?}'", tok.kind);
+                    return (
+                        vec![],
+                        Some(syntax_error!(tok, format!("Unexpected '{:?}'", k))),
+                    );
                 }
             };
         }
         self.next();
-        args
+        (args, None)
     }
     fn parse_block(&mut self) -> Node<'a> {
         self.next();
@@ -276,9 +360,11 @@ impl<'a> Parser<'a> {
                 break;
             }
             let (stmt, end, _info) = self.parse_statement();
+            if matches!(stmt, Node::Error { .. }) {
+                return stmt;
+            }
             if stmt != Node::Empty {
                 if end != TokenType::SemiColon && self.peek().kind == TokenType::CloseBracket {
-                    // dprintln!("NODEEEE: {:?}", stmt);
                     stmts.push(Box::new(Node::ReturnExpr {
                         node: Box::new(stmt),
                         info: _info.unwrap(),
@@ -288,7 +374,10 @@ impl<'a> Parser<'a> {
                 }
             }
         }
-        expect!(self, TokenType::CloseBracket);
+        let (_, is_error) = expect!(self, TokenType::CloseBracket);
+        if is_error.is_some() {
+            return is_error.unwrap();
+        }
         Node::Block {
             statements: stmts,
             kind: "BlockScope",
@@ -301,7 +390,7 @@ impl<'a> Parser<'a> {
         let tok = self.next();
         let info = Node::info(&tok);
         if self.peek().kind == SemiColon {
-            syntax_error!(info, "Unexpected token, Return shall have a expression")
+            return syntax_error!(tok, "Unexpected token, Return shall have a expression");
         }
         let expr = self.parse_expr();
         Node::ReturnExpr {
@@ -313,30 +402,47 @@ impl<'a> Parser<'a> {
         expect!(self, TokenType::Colon);
         if !is_datatype(self.peek().kind) {
             let tok = self.next();
-            let info = Node::info(&tok);
-            syntax_error!(info, "Expected DataType not '{:?}'", tok.kind);
+            let k = tok.kind.clone();
+            let msg = Box::leak(format!("Expected DataType not '{:?}'", k).into_boxed_str());
+            let start = Span::new(tok.col, tok.line);
+            let end = Span::new(tok.col + tok.pointer.encode_utf16().count(), tok.line);
+            return DataType::Error(DataTypeError::new(msg, start, end, tok.pointer));
         }
         let ty = DataType::from_token(self.next().kind);
         ty
     }
-    fn parse_as(&mut self) -> DataType {
+    fn parse_as(&mut self) -> (DataType, Option<Node<'a>>) {
         expect!(self, TokenType::As);
-        if !is_datatype(self.peek().kind) {
+        let k = self.peek().kind;
+        if !is_datatype(k) {
             let tok = self.next();
-            let info = Node::info(&tok);
-            syntax_error!(info, "Expected DataType not '{:?}'", tok.kind);
+            return (
+                DataType::Void,
+                Some(syntax_error!(
+                    tok,
+                    format!("Expected DataType not '{:?}'", k)
+                )),
+            );
         }
         let ty = DataType::from_token(self.next().kind);
-        ty
+        (ty, None)
     }
-    fn parse_ident(&mut self) -> BoundVar<'a> {
-        let tok = expect!(self, TokenType::Ident);
+    fn parse_ident(&mut self) -> (Option<BoundVar<'a>>, Option<Node<'a>>) {
+        let (tok_op, is_error) = expect!(self, TokenType::Ident);
+        if is_error.is_some() {
+            return (None, is_error);
+        }
+        let tok = tok_op.unwrap();
         let info = Node::info(&tok);
-        BoundVar::new(tok.pointer, None, info)
+        (Some(BoundVar::new(tok.pointer, None, info)), None)
     }
     fn parse_expr_ident(&mut self, mut ident_expr: Option<Node<'a>>) -> Node<'a> {
         if ident_expr.is_none() {
-            let ident = self.parse_ident();
+            let (ident_op, is_error) = self.parse_ident();
+            if is_error.is_some() {
+                return is_error.unwrap();
+            }
+            let ident = ident_op.unwrap();
             ident_expr = Some(Node::IdentExpr {
                 name: ident.ident,
                 r: None,
@@ -346,9 +452,12 @@ impl<'a> Parser<'a> {
         }
         match self.peek().kind {
             TokenType::OpenParenthese => {
-                let token = expect!(self, TokenType::OpenParenthese);
-                let info = Node::info(&token);
-                let args = self.parse_args();
+                let (token, _) = expect!(self, TokenType::OpenParenthese);
+                let info = Node::info(&token.unwrap());
+                let (args, is_error) = self.parse_args();
+                if is_error.is_some() {
+                    return is_error.unwrap();
+                }
                 Node::CallExpr {
                     ident: Box::new(ident_expr.unwrap()),
                     args,
@@ -365,8 +474,8 @@ impl<'a> Parser<'a> {
                 ident_expr.unwrap()
             }
             x => {
-                let info = Node::info(self.peek());
-                syntax_error!(info, "Unexpected token '{:?}'", x)
+                let msg = format!("Unexpected token '{:?}'", x);
+                syntax_error!(self.peek(), msg)
             }
         }
     }
@@ -374,119 +483,158 @@ impl<'a> Parser<'a> {
         self.parse_expr_from(None)
     }
     fn parse_expr_from(&mut self, lhs: Option<Node<'a>>) -> Node<'a> {
-        let mut ops: Vec<(Token<'a>, bool)> = vec![];
+        let mut ops: Vec<Token<'a>> = vec![];
         let mut nodes: Vec<Node> = vec![];
         let mut is_ident = false;
-        let mut after_op = false;
         if let Some(lhs) = lhs {
             nodes.push(lhs);
         }
-        let combine = |nodes: &mut Vec<Node<'a>>, token: Token<'a>, unary: bool, after_op: bool| {
-            let info = Node::info(&token);
-            let mut op = Operator::from_token(token.kind);
-            if unary {
-                let node = Box::new(nodes.pop().unwrap());
-                if token.kind != TokenType::Not {
-                    op = match token.kind {
-                        TokenType::Increment => {
-                            if after_op {
-                                Some(Operator::PreIncrement)
-                            } else {
-                                Some(Operator::PostIncrement)
-                            }
-                        }
-                        TokenType::Decrement => {
-                            if after_op {
-                                Some(Operator::PreDecrement)
-                            } else {
-                                Some(Operator::PostDecrement)
-                            }
-                        }
-                        _ => syntax_error!("Unexpected token '{:?}'", token.kind),
-                    }
-                }
-                nodes.push(Node::UnaryExpr {
-                    op: op.unwrap(),
-                    node,
-                    kind: "UnaryExpr",
-                    ty: None,
-                    info,
-                });
-            } else {
-                let right = Box::new(nodes.pop().unwrap());
-                let left = Box::new(nodes.pop().unwrap());
-                let node;
-                if is_assign_operator(token.kind) {
-                    node = Node::AssignStmt {
-                        ident: left,
-                        op: op.unwrap(),
-                        value: right,
-                        info,
-                        r: None,
-                    }
-                } else {
-                    node = Node::BinaryExpr {
-                        op: op.unwrap(),
-                        left,
-                        right,
-                        kind: "BinaryExpr",
-                        ty: None,
-                        info,
-                    }
-                }
-                nodes.push(node);
-            }
-        };
-
         loop {
-            // dprintln!("PEEK: {:?}", self.peek().kind);
             match self.peek().kind {
                 TokenType::Ident
                 | TokenType::IntLiteral
                 | TokenType::FloatLiteral
                 | TokenType::BoolLiteral => {
                     if nodes.last().is_some() && ops.last().is_none() {
-                        panic!("Expected operator, got '{:?}'", self.peek().kind);
+                        let tok = self.peek();
+                        syntax_error!(tok, format!("Expected operator, got '{:?}'", tok.kind));
                     }
                     if self.peek().kind == TokenType::Ident {
                         is_ident = true;
                     }
-                    nodes.push(self.parse_primary())
+                    let node = self.parse_primary();
+                    nodes.push(node)
                 }
                 x if is_operator(x) => {
                     let tok = self.next();
                     if is_unary_operator(x) {
+                        let info = Node::info(&tok);
+                        let node;
+                        let op;
                         if nodes.last().is_none() {
-                            after_op = true;
+                            // is a prefix
+                            op = match tok.kind {
+                                TokenType::Increment => Operator::PreIncrement,
+                                TokenType::Decrement => Operator::PreDecrement,
+                                TokenType::Not => Operator::Not,
+                                _ => {
+                                    return syntax_error!(
+                                        tok,
+                                        format!("Expected unary opreator got '{:?}'", x)
+                                    );
+                                }
+                            };
+                            node = Box::new(self.parse_expr());
+                        } else {
+                            // is a postfix
+                            op = match tok.kind {
+                                TokenType::Increment => Operator::PostIncrement,
+                                TokenType::Decrement => Operator::PostDecrement,
+                                _ => {
+                                    return syntax_error!(
+                                        tok,
+                                        format!("Expected unary opreator got '{:?}'", x)
+                                    );
+                                }
+                            };
+                            node = Box::new(nodes.pop().unwrap());
                         }
-                        ops.push((tok, true));
+                        nodes.push(Node::UnaryExpr {
+                            op,
+                            node,
+                            kind: "UnaryExpr",
+                            ty: None,
+                            info,
+                        });
                     } else {
-                        after_op = false;
-                        is_ident = false;
-
-                        while let Some((top, unary)) = ops.last() {
-                            if !*unary || get_pred(top.kind) < get_pred(tok.kind) {
+                        let op = Operator::from_token(tok.kind).unwrap();
+                        while let Some(top) = ops.last() {
+                            if get_pred(top.kind) < get_pred(tok.kind) {
                                 break;
                             }
-                            let (top, unary) = ops.pop().unwrap();
-                            combine(&mut nodes, top, unary, false);
-                        }
+                            let info = Node::info(top);
 
-                        ops.push((tok, false));
+                            let right = if let Some(node) = nodes.pop() {
+                                Box::new(node)
+                            } else {
+                                let op_tok = &tok;
+                                let end = Span::new(op_tok.col, op_tok.line);
+                                let next_tok = self.peek();
+                                let start = Span::new(next_tok.col, next_tok.line);
+                                Box::new(Node::Error {
+                                    err: ParserError::new_end(
+                                        format!("Cannot parse expression"),
+                                        start,
+                                        end,
+                                        op_tok.pointer,
+                                    ),
+                                })
+                            };
+                            let left = if let Some(node) = nodes.pop() {
+                                Box::new(node)
+                            } else {
+                                let op_tok = top;
+                                let end = Span::new(op_tok.col, op_tok.line);
+                                let next_tok = self.peek();
+                                let start = Span::new(next_tok.col, next_tok.line);
+                                Box::new(Node::Error {
+                                    err: ParserError::new_end(
+                                        format!("Cannot parse expression"),
+                                        start,
+                                        end,
+                                        op_tok.pointer,
+                                    ),
+                                })
+                            };
+                            let node;
+                            if is_assign_operator(top.kind) {
+                                node = Node::AssignStmt {
+                                    ident: left,
+                                    op,
+                                    value: right,
+                                    info,
+                                    r: None,
+                                }
+                            } else {
+                                node = Node::BinaryExpr {
+                                    op,
+                                    left,
+                                    right,
+                                    kind: "BinaryExpr",
+                                    ty: None,
+                                    info,
+                                }
+                            }
+                            nodes.push(node);
+                        }
+                        ops.push(tok);
                     }
                 }
                 TokenType::OpenBracket => {
                     let inner = self.parse_block();
+                    if matches!(inner, Node::Error { .. }) {
+                        return inner;
+                    }
                     nodes.push(inner);
                 }
                 TokenType::OpenParenthese => {
                     if is_ident {
                         is_ident = false;
                         let ident = nodes.pop();
-                        nodes.push(self.parse_expr_ident(ident));
+                        let expr = self.parse_expr_ident(ident);
+                        if matches!(expr, Node::Error { .. }) {
+                            return expr;
+                        }
+                        nodes.push(expr);
                     } else {
                         let inner = self.parse_expr();
-                        expect!(self, TokenType::CloseParenthese);
+                        if matches!(inner, Node::Error { .. }) {
+                            return inner;
+                        }
+                        let (_, is_error) = expect!(self, TokenType::CloseParenthese);
+                        if is_error.is_some() {
+                            return is_error.unwrap();
+                        }
                         nodes.push(inner);
                     }
                 }
@@ -498,15 +646,64 @@ impl<'a> Parser<'a> {
                     break;
                 }
             };
-            // dprintln!("NODES: {:#?}", nodes);
-            // dprintln!("OPS: {:#?}", ops);
         }
-        while let Some((tok, unary)) = ops.pop() {
-            combine(&mut nodes, tok, unary, after_op);
+        while let Some(tok) = ops.pop() {
+            let info = Node::info(&tok);
+            let right = if let Some(node) = nodes.pop() {
+                Box::new(node)
+            } else {
+                let op_tok = &tok;
+                let end = Span::new(op_tok.col, op_tok.line);
+                let next_tok = self.peek();
+                let start = Span::new(next_tok.col, next_tok.line);
+                Box::new(Node::Error {
+                    err: ParserError::new_end(
+                        format!("Cannot parse expression"),
+                        start,
+                        end,
+                        op_tok.pointer,
+                    ),
+                })
+            };
+            let left = if let Some(node) = nodes.pop() {
+                Box::new(node)
+            } else {
+                let next_tok = self.peek();
+                let end = Span::new(next_tok.col, next_tok.line);
+                let op_tok = &tok;
+                let start = Span::new(op_tok.col, op_tok.line);
+                Box::new(Node::Error {
+                    err: ParserError::new_end(
+                        format!("Cannot parse expression"),
+                        start,
+                        end,
+                        op_tok.pointer,
+                    ),
+                })
+            };
+            let op = Operator::from_token(tok.kind).unwrap();
+            let node;
+            if is_assign_operator(tok.kind) {
+                node = Node::AssignStmt {
+                    ident: left,
+                    op,
+                    value: right,
+                    info,
+                    r: None,
+                }
+            } else {
+                node = Node::BinaryExpr {
+                    op,
+                    left,
+                    right,
+                    kind: "BinaryExpr",
+                    ty: None,
+                    info,
+                }
+            }
+            nodes.push(node);
         }
-        let node = nodes.pop().unwrap();
-        // dprintln!("RETURNED: {:?}", node);
-        node
+        nodes.pop().unwrap()
     }
     fn parse_primary(&mut self) -> Node<'a> {
         match self.peek().kind {
@@ -514,12 +711,17 @@ impl<'a> Parser<'a> {
                 self.parse_literal()
             }
             TokenType::Ident => {
-                let ident = self.parse_ident();
-                Node::IdentExpr {
-                    name: ident.ident,
-                    r: None,
-                    ty: None,
-                    info: ident.info,
+                let (ident_op, is_error) = self.parse_ident();
+                if is_error.is_some() {
+                    is_error.unwrap()
+                } else {
+                    let ident = ident_op.unwrap();
+                    Node::IdentExpr {
+                        name: ident.ident,
+                        r: None,
+                        ty: None,
+                        info: ident.info,
+                    }
                 }
             }
             /* TODO: Work on this when you support vectors
@@ -529,7 +731,7 @@ impl<'a> Parser<'a> {
 
             }
             */
-            _ => syntax_error!("Unexpected token"),
+            _ => syntax_error!(self.peek(), "Unexpected token"),
         }
     }
     fn parse_literal(&mut self) -> Node<'a> {
@@ -537,28 +739,42 @@ impl<'a> Parser<'a> {
         let info = Node::info(&token);
         match token.kind {
             TokenType::IntLiteral => {
-                let v = token.pointer.parse::<i128>().unwrap_or_else(|_| {
-                    let info = Node::info(&token);
-                    syntax_error!(info, "Invalid integer '{:?}'", token.pointer);
-                });
+                let try_v = token.pointer.parse::<i128>();
+                let v = match try_v {
+                    Ok(v) => v,
+                    Err(e) => {
+                        return syntax_error!(token, format!("Invalid integer '{:?}'", e));
+                    }
+                };
                 let mut ty = DataType::Signed32;
                 let mut size: usize = 4;
                 if self.peek().kind == TokenType::As {
-                    ty = self.parse_as();
+                    let (_ty, is_error) = self.parse_as();
+                    if is_error.is_some() {
+                        return is_error.unwrap();
+                    }
+                    ty = _ty;
                     size = ty.get_size();
                 }
                 Node::IntLit { v, size, ty, info }
             }
 
             TokenType::FloatLiteral => {
-                let v = token.pointer.parse::<f64>().unwrap_or_else(|_| {
-                    let info = Node::info(&token);
-                    syntax_error!(info, "Invalid integer '{:?}'", token.pointer);
-                });
+                let try_v = token.pointer.parse::<f64>();
+                let v = match try_v {
+                    Ok(v) => v,
+                    Err(e) => {
+                        return syntax_error!(token, format!("Invalid float '{:?}'", e));
+                    }
+                };
                 let mut ty = DataType::Signed32;
                 let mut size: usize = 4;
                 if self.peek().kind == TokenType::As {
-                    ty = self.parse_as();
+                    let (_ty, is_error) = self.parse_as();
+                    if is_error.is_some() {
+                        return is_error.unwrap();
+                    }
+                    ty = _ty;
                     size = ty.get_size();
                 }
                 Node::FloatLit { v, size, ty, info }
@@ -567,7 +783,9 @@ impl<'a> Parser<'a> {
                 let v = token.pointer.parse::<bool>().unwrap();
                 Node::BooleanLit { v, info }
             }
-            _ => syntax_error!("Unexpected token"),
+            x => {
+                syntax_error!(token, format!("Unexpected token '{:?}'", x))
+            }
         }
     }
     fn peek(&mut self) -> &Token<'a> {
@@ -655,14 +873,46 @@ fn is_datatype(ty: TokenType) -> bool {
 }
 
 macro_rules! syntax_error {
-    ($d:ident, $($arg:tt)*) => {{
-        panic!("{} <- Syntax Error: {}", $d.log(), format_args!($($arg)*));
-    }};
-    ($($arg:tt)*) => {{
-        panic!("Syntax Error: {}", format_args!($($arg)*));
-    }};
+    ($node:expr, $msg:expr $(,)?) => {{
+        use crate::parser::{error::ParserError, node::Node};
+        let node = $node;
+        let info = Node::info(&node);
+        let p = node.pointer;
+        let err = ParserError::new(
+            format!("{} <- Syntax Error: {}", info.log(), $msg),
+            info.span(),
+            p,
+        );
+        Node::Error { err }
+    }}; // ($t:ident, $str:ident) => {{
+        //     use crate::parser::{error::ParserError, node::Node};
+        //     let info = Node::info($t);
+        //     let err = ParserError::new(
+        //         format!("{} <- Syntax Error: {}", $d.log(), $str),
+        //         $d.span(),
+        //         $p,
+        //     );
+        //     let error_node = Node::Error { err };
+        //     return error_node;
+        // }};
+        // ($d:ident, $str:expr, $p:ident) => {{
+        //     use crate::parser::{error::ParserError, node::Node};
+        //     let err = ParserError::new(
+        //         format!("{} <- Syntax Error: {}", $d.log(), $str),
+        //         $d.span(),
+        //         $p,
+        //     );
+        //     let error_node = Node::Error { err };
+        //     return error_node;
+        // }}; // ($d:ident, $($arg:tt)*) => {{
+        //     panic!("{} <- Syntax Error: {}", $d.log(), format_args!($($arg)*));
+        // }};
+        // ($($arg:tt)*) => {{
+        //     panic!("Syntax Error: {}", format_args!($($arg)*));
+        // }};
 }
 pub(crate) use syntax_error;
+use z_common::{dpanic, dprintln};
 
 #[cfg(test)]
 pub mod tests;
