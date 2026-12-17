@@ -1,4 +1,6 @@
-use crate::{analyzer::symbol::SymbolType, lexer::types::TokenType};
+use std::fmt::Debug;
+
+use crate::{analyzer::symbol::SymbolType, lexer::types::TokenType, parser::error::DataTypeError};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DataType {
@@ -15,6 +17,7 @@ pub enum DataType {
     Boolean,
     Dynamic,
     Void,
+    Error(DataTypeError),
 }
 
 impl DataType {
@@ -79,6 +82,7 @@ impl DataType {
             DataType::Boolean => 1,
             DataType::Dynamic => 0,
             DataType::Void => 0,
+            DataType::Error(..) => 0,
         }
     }
     pub fn is_unsigned(&self) -> bool {

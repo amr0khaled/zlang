@@ -147,6 +147,9 @@ impl Operator {
             _ => false,
         }
     }
+    pub fn is_unary(&self) -> bool {
+        self.is_prefix_unary() || self.is_postfix_unary()
+    }
 }
 pub fn get_hint<'a>(op: Operator) -> &'a str {
     if op < EndArithmatic {
@@ -170,9 +173,10 @@ fn get_predence(op: &Operator) -> u8 {
     match op {
         x if x.is_assign_operator() => 1,
         Operator::Or => 2,
+        Operator::And => 3,
         x if x.is_equality_compare() => 4,
         x if x.is_compare_operator() => 5,
-        Operator::Sub | Operator::And => 6,
+        Operator::Sub | Operator::Add => 6,
         Operator::Mul | Operator::Div | Operator::Mod => 7,
         Operator::Power => 8,
         x if x.is_prefix_unary() => 9,

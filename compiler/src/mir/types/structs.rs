@@ -26,10 +26,7 @@ use z_common::dpanic;
 
 use crate::{
     analyzer::symbol::SymbolType,
-    parser::{
-        node::{BoundVar, DataType},
-        ops::Operator,
-    },
+    parser::{dt::DataType, node::BoundVar, ops::Operator},
 };
 
 pub type BlockId = usize;
@@ -362,6 +359,7 @@ impl Ty {
             DataType::Boolean => Self::Boolean,
             DataType::Void => Ty::Void,
             DataType::Dynamic => dpanic!("Unsupported Ty"),
+            DataType::Error(err) => dpanic!("Error {:?}", err),
         }
     }
     pub fn from_st(ty: SymbolType) -> Self {
