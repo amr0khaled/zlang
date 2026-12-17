@@ -1,6 +1,10 @@
 use crate::{
     lexer::{Token, types::TokenType},
-    parser::{dt::DataType, error::ParserError, ops::Operator},
+    parser::{
+        dt::DataType,
+        error::{ParserError, Span},
+        ops::Operator,
+    },
 };
 
 #[derive(Debug, PartialEq, Clone, Copy)]
@@ -16,6 +20,9 @@ impl NodeDetails {
     }
     pub fn log(&self) -> String {
         format!("Line {}:{}", self.line, self.col)
+    }
+    pub fn span(&self) -> Span {
+        Span::new(self.col, self.line)
     }
 }
 
@@ -145,7 +152,7 @@ pub enum Node<'a> {
         kind: &'a str,
     },
     Error {
-        err: ParserError,
+        err: ParserError<'a>,
     },
     Empty,
 }
@@ -355,3 +362,6 @@ impl<'a> Node<'a> {
         }
     }
 }
+
+unsafe impl Send for Node<'_> {}
+unsafe impl Sync for Node<'_> {}
