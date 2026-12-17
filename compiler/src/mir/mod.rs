@@ -37,14 +37,14 @@ fn max(_1: i32, _2: i32) -> i32 {
     }
 }
  */
-pub struct Mir<'a> {
+pub struct Mir {
     fns_id: HashMap<SymbolRef, FnId>,
     fns_sig: Vec<FnSig>,
-    pub fns: Vec<Fun<'a>>,
+    pub fns: Vec<Fun>,
     order: Vec<String>,
 }
 
-impl<'a> Mir<'a> {
+impl<'a> Mir {
     pub fn new() -> Self {
         Self {
             fns: vec![],
@@ -53,7 +53,7 @@ impl<'a> Mir<'a> {
             order: vec![],
         }
     }
-    pub fn eval_fun(&mut self, flat: &mut HashMap<String, Node<'a>>, node: &Box<Node<'a>>) {
+    pub fn eval_fun(&mut self, flat: &mut HashMap<String, Node>, node: &Box<Node>) {
         match &**node {
             Node::FunctionDecl { decl, block, .. } => {
                 let name = decl.ident.to_string();
@@ -71,14 +71,14 @@ impl<'a> Mir<'a> {
             _ => {}
         };
     }
-    pub fn flatten_fns(&mut self, node: &mut Box<Node<'a>>) -> HashMap<String, Node<'a>> {
+    pub fn flatten_fns(&mut self, node: &mut Box<Node>) -> HashMap<String, Node> {
         let mut flat = HashMap::new();
         let mut global_exprs = vec![];
         if let Node::Program { statements, .. } = &mut **node {
             for n in statements.iter() {
                 match &**n {
                     Node::FunctionDecl { decl, block, .. } => {
-                        let name = String::from(decl.ident);
+                        let name = String::from(decl.ident.as_str());
                         // dprintln!("name {}", name);
                         if !flat.contains_key(&name) {
                             self.order.push(name.clone());
@@ -118,17 +118,17 @@ impl<'a> Mir<'a> {
         }
         flat
     }
-    pub fn build(&mut self, node: &mut Box<Node<'a>>, tables: Vec<Rc<RefCell<SymbolTable<'a>>>>) {
+    pub fn build(&mut self, node: &mut Box<Node>, tables: Vec<Rc<RefCell<SymbolTable>>>) {
         let mutual_tables = Rc::new(RefCell::new(tables));
         let mut fns;
         {
             fns = self.flatten_fns(node)
         };
         // dprintln!("Funs: {:#?} {}", self.order, fns.len());
-        let mut _funs: Vec<Fun<'_>> = vec![];
+        let mut _funs: Vec<Fun> = vec![];
         for k in self.order.iter() {
             if let Some(fun) = fns.remove(k) {
-                let mut _fun: Fun<'a>;
+                let mut _fun: Fun;
                 if let Node::FunctionDecl {
                     params,
                     block,
@@ -157,7 +157,7 @@ impl<'a> Mir<'a> {
     }
 }
 
-impl<'a> Debug for Mir<'a> {
+impl<'a> Debug for Mir {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         for _fn in &self.fns {
             writeln!(f, "{:#?}", _fn)?
