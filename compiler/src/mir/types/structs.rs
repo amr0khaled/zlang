@@ -359,6 +359,7 @@ impl Ty {
             DataType::Boolean => Self::Boolean,
             DataType::Void => Ty::Void,
             DataType::Dynamic => dpanic!("Unsupported Ty"),
+            DataType::Error(err) => dpanic!("Error {:?}", err),
         }
     }
     pub fn from_st(ty: SymbolType) -> Self {
