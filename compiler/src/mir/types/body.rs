@@ -18,17 +18,17 @@ use crate::{
 };
 
 #[derive(Clone)]
-pub struct Fun<'a> {
+pub struct Fun {
     pub name: Option<String>,
-    pub body: BodyBuilder<'a>,
+    pub body: BodyBuilder,
     pub sig: FnSig,
 }
 
-impl<'a> Fun<'a> {
+impl<'a> Fun {
     pub fn new(
         decl: &BoundVar,
-        block: Box<Node<'a>>,
-        tables: Rc<RefCell<Vec<Rc<RefCell<SymbolTable<'a>>>>>>,
+        block: Box<Node>,
+        tables: Rc<RefCell<Vec<Rc<RefCell<SymbolTable>>>>>,
     ) -> Self {
         // dprintln!("Fun: {:?}", decl.ident);
         let (body, sig) = BodyBuilder::new(block, tables, decl.ty);
@@ -41,8 +41,8 @@ impl<'a> Fun<'a> {
     pub fn new_args(
         decl: &BoundVar,
         args: &Vec<BoundVar>,
-        block: Box<Node<'a>>,
-        tables: Rc<RefCell<Vec<Rc<RefCell<SymbolTable<'a>>>>>>,
+        block: Box<Node>,
+        tables: Rc<RefCell<Vec<Rc<RefCell<SymbolTable>>>>>,
     ) -> Self {
         let (body, sig) = BodyBuilder::new_args(block, tables, args, decl.ty);
         // dprintln!("Fun: {:?}", decl.ident);
@@ -73,7 +73,7 @@ impl<'a> Fun<'a> {
         }
     }
 }
-impl<'a> Debug for Fun<'a> {
+impl<'a> Debug for Fun {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "fn {}", self.name.clone().unwrap(),)?;
         if self.sig.ty.is_some() && self.sig.ty.clone().unwrap() != Ty::Void {
@@ -108,22 +108,22 @@ impl<'a> Debug for Fun<'a> {
 }
 
 #[derive(Clone)]
-pub struct BodyBuilder<'a> {
+pub struct BodyBuilder {
     sym_table: HashMap<SymbolRef, LocalId>,
     locals: Vec<LocalDecl>,
     blocks: Vec<BasicBlock>,
     terminator: BlockId,
-    tables: Rc<RefCell<Vec<Rc<RefCell<SymbolTable<'a>>>>>>,
+    tables: Rc<RefCell<Vec<Rc<RefCell<SymbolTable>>>>>,
     current: BlockId,
-    block: Box<Node<'a>>,
+    block: Box<Node>,
     sigs: Option<Vec<FnSig>>,
     fns: Option<HashMap<SymbolRef, FnId>>,
 }
 
-impl<'a> BodyBuilder<'a> {
+impl<'a> BodyBuilder {
     pub fn new(
-        block: Box<Node<'a>>,
-        tables: Rc<RefCell<Vec<Rc<RefCell<SymbolTable<'a>>>>>>,
+        block: Box<Node>,
+        tables: Rc<RefCell<Vec<Rc<RefCell<SymbolTable>>>>>,
         dt: Option<DataType>,
     ) -> (Self, FnSig) {
         (
@@ -149,8 +149,8 @@ impl<'a> BodyBuilder<'a> {
         )
     }
     pub fn new_args(
-        block: Box<Node<'a>>,
-        tables: Rc<RefCell<Vec<Rc<RefCell<SymbolTable<'a>>>>>>,
+        block: Box<Node>,
+        tables: Rc<RefCell<Vec<Rc<RefCell<SymbolTable>>>>>,
         args: &Vec<BoundVar>,
         dt: Option<DataType>,
     ) -> (Self, FnSig) {
@@ -186,7 +186,7 @@ impl<'a> BodyBuilder<'a> {
             self.eval(&mut node);
         }
     }
-    fn eval(&mut self, node: &mut Box<Node<'a>>) -> Option<Rvalue> {
+    fn eval(&mut self, node: &mut Box<Node>) -> Option<Rvalue> {
         // dprintln!("eval {:#?}", node);
         let v = match &mut **node {
             Node::ReturnExpr { node, .. } => {
@@ -287,7 +287,7 @@ impl<'a> BodyBuilder<'a> {
         // dprintln!("v {:#?}", v);
         v
     }
-    pub fn eval_decl(&mut self, node: &mut Box<Node<'a>>) -> Option<Rvalue> {
+    pub fn eval_decl(&mut self, node: &mut Box<Node>) -> Option<Rvalue> {
         match &mut **node {
             Node::LetDecl { decl, value, .. } | Node::ConstDecl { decl, value, .. } => {
                 let sym = decl
@@ -298,7 +298,7 @@ impl<'a> BodyBuilder<'a> {
                 let name = if decl.ident.is_empty() {
                     None
                 } else {
-                    Some(String::from(decl.ident))
+                    Some(String::from(decl.ident.as_str()))
                 };
                 let id = self.bind(sym, ty, name);
                 let v = self.eval(value);
@@ -319,7 +319,7 @@ impl<'a> BodyBuilder<'a> {
                     let _name = if name.is_empty() {
                         None
                     } else {
-                        Some(String::from(*name))
+                        Some(String::from(name.as_str()))
                     };
                     match self.eval_oper(value) {
                         n => {
@@ -349,7 +349,7 @@ impl<'a> BodyBuilder<'a> {
             }
         }
     }
-    pub fn eval_oper(&mut self, node: &mut Box<Node<'a>>) -> Operand {
+    pub fn eval_oper(&mut self, node: &mut Box<Node>) -> Operand {
         match &mut **node {
             Node::IntLit { .. } | Node::FloatLit { .. } | Node::BooleanLit { .. } => {
                 Operand::Const(self.eval_lit(node))
@@ -467,7 +467,7 @@ impl<'a> BodyBuilder<'a> {
                     let return_block =
                         BasicBlock::new(Some(Terminator::Goto { target: 0 }), block_id);
                     let terminator = Terminator::Call {
-                        fun: String::from(*name),
+                        fun: String::from(name.as_str()),
                         args: _args,
                         dest: return_local,
                         target: block_id,
@@ -483,7 +483,7 @@ impl<'a> BodyBuilder<'a> {
             _ => dpanic!("SSS ERROR {:?}", node),
         }
     }
-    pub fn eval_lit(&mut self, node: &mut Box<Node<'a>>) -> Constant {
+    pub fn eval_lit(&mut self, node: &mut Box<Node>) -> Constant {
         let (lit, ty) = match &**node {
             Node::IntLit { v, ty, .. } => (Literal::Int(*v), Ty::from_dt(*ty)),
             Node::FloatLit { v, ty, .. } => (Literal::Float(*v), Ty::from_dt(*ty)),
@@ -567,7 +567,7 @@ impl<'a> BodyBuilder<'a> {
     }
 }
 
-impl<'a> Debug for BodyBuilder<'a> {
+impl<'a> Debug for BodyBuilder {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         if !f.alternate() {
             for (i, block) in self.blocks.iter().enumerate() {
