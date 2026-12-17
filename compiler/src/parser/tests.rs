@@ -4,7 +4,7 @@ use super::node::NodeDetails;
 use super::*;
 
 #[allow(dead_code)]
-fn clear_info(node: &mut Node<'_>) {
+fn clear_info(node: &mut Node) {
     let blank = NodeDetails::new(0, 0, TokenType::EOL);
     match node {
         // leaves: only their own info
@@ -461,7 +461,7 @@ mod declaration_tests {
 #[cfg(test)]
 mod operations {
 
-    use crate::parser::dt::DataType::Signed32;
+    use crate::parser::{dt::DataType::Signed32, node::Ident};
 
     use super::*;
     const BINARY_OPS: &[(&str, Operator)] = &[
@@ -577,13 +577,13 @@ a {} b;",
                         Box::new(Node::BinaryExpr {
                             op: op.clone(),
                             left: Box::new(Node::IdentExpr {
-                                name: "a",
+                                name: Ident::new("a"),
                                 r: None,
                                 ty: None,
                                 info,
                             }),
                             right: Box::new(Node::IdentExpr {
-                                name: "b",
+                                name: Ident::new("b"),
                                 r: None,
                                 ty: None,
                                 info,
@@ -639,7 +639,7 @@ a {} b;",
                         Box::new(Node::UnaryExpr {
                             op: op.clone(),
                             node: Box::new(Node::IdentExpr {
-                                name: "a",
+                                name: Ident::new("a"),
                                 r: None,
                                 ty: None,
                                 info,
@@ -682,7 +682,7 @@ a {} 4;",
                         }),
                         Box::new(Node::AssignStmt {
                             ident: Box::new(Node::IdentExpr {
-                                name: "a",
+                                name: Ident::new("a"),
                                 r: None,
                                 ty: None,
                                 info,
@@ -707,7 +707,7 @@ a {} 4;",
 }
 #[cfg(test)]
 mod functions {
-    use crate::parser::dt::DataType::Signed32;
+    use crate::parser::{dt::DataType::Signed32, node::Ident};
 
     use super::*;
 
@@ -854,7 +854,7 @@ mod functions {
             &Node::Program {
                 statements: Vec::from([Box::new(Node::CallExpr {
                     ident: Box::new(Node::IdentExpr {
-                        name: "name",
+                        name: Ident::new("name"),
                         r: None,
                         ty: None,
                         info,
@@ -878,7 +878,7 @@ mod functions {
             &Node::Program {
                 statements: Vec::from([Box::new(Node::CallExpr {
                     ident: Box::new(Node::IdentExpr {
-                        name: "name",
+                        name: Ident::new("name"),
                         r: None,
                         ty: None,
                         info,
@@ -903,7 +903,7 @@ mod functions {
             &Node::Program {
                 statements: Vec::from([Box::new(Node::CallExpr {
                     ident: Box::new(Node::IdentExpr {
-                        name: "name",
+                        name: Ident::new("name"),
                         r: None,
                         ty: None,
                         info,
@@ -927,7 +927,7 @@ mod functions {
             &Node::Program {
                 statements: Vec::from([Box::new(Node::CallExpr {
                     ident: Box::new(Node::IdentExpr {
-                        name: "name",
+                        name: Ident::new("name"),
                         r: None,
                         ty: None,
                         info,

@@ -1,3 +1,5 @@
+use std::fmt::{Debug, Display};
+
 use crate::{
     lexer::{Token, types::TokenType},
     parser::{
@@ -26,16 +28,100 @@ impl NodeDetails {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub struct Ident {
+    ptr: *const u8,
+    bytes_len: usize,
+    count: usize,
+    utf16_count: usize,
+}
+
+impl<'a> Ident {
+    pub fn new(pointer: &'a str) -> Self {
+        let ptr = pointer.as_ptr();
+        let count = pointer.chars().count();
+        let bytes_len = pointer.len();
+        let utf16_count = pointer.encode_utf16().count();
+        Self {
+            ptr,
+            count,
+            bytes_len,
+            utf16_count,
+        }
+    }
+    pub fn as_str(&self) -> &str {
+        unsafe {
+            let bytes = core::slice::from_raw_parts(self.ptr, self.bytes_len);
+            str::from_utf8_unchecked(bytes)
+        }
+    }
+    pub fn into_str<'b>(self) -> &'b str {
+        unsafe {
+            let bytes = core::slice::from_raw_parts(self.ptr, self.bytes_len);
+            core::str::from_utf8_unchecked(bytes)
+        }
+    }
+    pub fn as_ptr(&self) -> *const u8 {
+        self.ptr
+    }
+    pub fn utf16_count(&self) -> usize {
+        self.utf16_count
+    }
+    pub fn count(&self) -> usize {
+        self.count
+    }
+    pub fn len(&self) -> usize {
+        self.bytes_len
+    }
+    pub fn is_empty(&self) -> bool {
+        self.bytes_len == 0
+    }
+    pub fn replace(&mut self, pointer: &'a str) {
+        let id = Self::new(pointer);
+        self.bytes_len = id.bytes_len;
+        self.count = id.count;
+        self.utf16_count = id.utf16_count;
+        self.ptr = id.ptr;
+    }
+}
+impl Display for Ident {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.as_str())?;
+        Ok(())
+    }
+}
+impl Debug for Ident {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if f.alternate() {
+            writeln!(f, "Ident {{");
+            writeln!(f, "ptr: {:?}", self.ptr);
+            writeln!(f, "len: {:?}", self.bytes_len);
+            writeln!(f, "count: {:?}", self.count);
+            writeln!(f, "utf16 count: {:?}", self.utf16_count);
+            writeln!(f, "}}");
+            return Ok(());
+        }
+        write!(f, "Ident {{");
+        write!(f, "ptr: {:?}, ", self.ptr);
+        write!(f, "len: {:?}, ", self.bytes_len);
+        write!(f, "count: {:?}, ", self.count);
+        write!(f, "utf16 count: {:?}, ", self.utf16_count);
+        writeln!(f, "}}");
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct BoundVar<'a> {
-    pub ident: &'a str,
+pub struct BoundVar {
+    pub ident: Ident,
     pub ty: Option<DataType>,
     pub info: NodeDetails,
     pub r: Option<SymbolRef>,
 }
 
-impl<'a> BoundVar<'a> {
-    pub fn new(ident: &'a str, ty: Option<DataType>, info: NodeDetails) -> Self {
+impl BoundVar {
+    pub fn new<'a>(ident: &'a str, ty: Option<DataType>, info: NodeDetails) -> Self {
+        let ident = Ident::new(ident);
         Self {
             ident,
             ty,
@@ -59,7 +145,7 @@ impl SymbolRef {
 
 #[derive(Debug, Clone)]
 #[allow(dead_code)]
-pub enum Node<'a> {
+pub enum Node {
     // ===References===
     DataType(DataType),
     // ===Literal===
@@ -82,82 +168,82 @@ pub enum Node<'a> {
     Dynamic,
     // ===Expressions===
     IdentExpr {
-        name: &'a str,
+        name: Ident,
         r: Option<SymbolRef>,
         ty: Option<DataType>,
         info: NodeDetails,
     },
     UnaryExpr {
         op: Operator,
-        node: Box<Node<'a>>,
-        kind: &'a str,
+        node: Box<Node>,
+        kind: &'static str,
         ty: Option<DataType>,
         info: NodeDetails,
     }, // --IDENT
     BinaryExpr {
         op: Operator,
-        left: Box<Node<'a>>,
-        right: Box<Node<'a>>,
-        kind: &'a str,
+        left: Box<Node>,
+        right: Box<Node>,
+        kind: &'static str,
         ty: Option<DataType>,
         info: NodeDetails,
     }, // x + y | 5 < 2
     CallExpr {
-        ident: Box<Node<'a>>,
-        args: Vec<Box<Node<'a>>>,
-        kind: &'a str,
+        ident: Box<Node>,
+        args: Vec<Box<Node>>,
+        kind: &'static str,
         info: NodeDetails,
         r: Option<SymbolRef>,
     },
     // ===Statements===
     FunctionDecl {
-        decl: BoundVar<'a>,
-        params: Vec<BoundVar<'a>>,
-        block: Box<Node<'a>>,
-        kind: &'a str,
+        decl: BoundVar,
+        params: Vec<BoundVar>,
+        block: Box<Node>,
+        kind: &'static str,
         info: NodeDetails,
     },
     LetDecl {
-        decl: BoundVar<'a>,
-        value: Box<Node<'a>>,
-        kind: &'a str,
+        decl: BoundVar,
+        value: Box<Node>,
+        kind: &'static str,
         info: NodeDetails,
     },
     AssignStmt {
-        ident: Box<Node<'a>>,
+        ident: Box<Node>,
         op: Operator,
-        value: Box<Node<'a>>,
+        value: Box<Node>,
         info: NodeDetails,
         r: Option<SymbolRef>,
     },
     ConstDecl {
-        decl: BoundVar<'a>,
-        value: Box<Node<'a>>,
-        kind: &'a str,
+        decl: BoundVar,
+        value: Box<Node>,
+        kind: &'static str,
         info: NodeDetails,
     },
     ReturnExpr {
-        node: Box<Node<'a>>,
+        node: Box<Node>,
         info: NodeDetails,
     },
     Block {
-        statements: Vec<Box<Node<'a>>>,
-        kind: &'a str,
+        statements: Vec<Box<Node>>,
+        kind: &'static str,
         info: NodeDetails,
         depth: Option<usize>,
         is_body: bool,
     },
     Program {
-        statements: Vec<Box<Node<'a>>>,
-        kind: &'a str,
+        statements: Vec<Box<Node>>,
+        kind: &'static str,
     },
     Error {
-        err: ParserError<'a>,
+        err: ParserError,
     },
     Empty,
 }
 
-impl<'a> PartialEq for Node<'a> {
+impl PartialEq for Node {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::DataType(l0), Self::DataType(r0)) => l0 == r0,
@@ -336,7 +422,7 @@ impl<'a> PartialEq for Node<'a> {
     }
 }
 
-impl<'a> Node<'a> {
+impl Node {
     pub fn info(token: &Token) -> NodeDetails {
         NodeDetails {
             line: token.line,
@@ -363,5 +449,5 @@ impl<'a> Node<'a> {
     }
 }
 
-unsafe impl Send for Node<'_> {}
-unsafe impl Sync for Node<'_> {}
+unsafe impl Send for Node {}
+unsafe impl Sync for Node {}

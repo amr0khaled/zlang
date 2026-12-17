@@ -95,8 +95,8 @@ impl<'a> Parser<'a> {
             );
         }
     }
-    pub fn parse(&mut self) -> Node<'a> {
-        let mut stmts: Vec<Box<Node<'a>>> = vec![];
+    pub fn parse(&mut self) -> Node {
+        let mut stmts: Vec<Box<Node>> = vec![];
         while self.peek().kind != TokenType::EOF {
             let (stmt, _, _) = self.parse_statement();
             if !matches!(stmt, Node::Empty) {
@@ -111,7 +111,7 @@ impl<'a> Parser<'a> {
             kind: "ProgramNode",
         }
     }
-    pub fn parse_statement(&mut self) -> (Node<'a>, TokenType, Option<NodeDetails>) {
+    pub fn parse_statement(&mut self) -> (Node, TokenType, Option<NodeDetails>) {
         let stmt = match self.peek().kind {
             // ##### KEYWORDS
             TokenType::Let => self.parse_let(),
@@ -167,7 +167,7 @@ impl<'a> Parser<'a> {
         };
         (stmt, term, _info)
     }
-    fn parse_let(&mut self) -> Node<'a> {
+    fn parse_let(&mut self) -> Node {
         // format!("Line {}: Syntax Error: Expected {:#?}, but got {:#?}", got.line, stringify!($patt), d)
         let (tok, _) = expect!(self, TokenType::Let);
         let info = Node::info(&tok.unwrap());
@@ -203,7 +203,7 @@ impl<'a> Parser<'a> {
             info,
         }
     }
-    fn parse_const(&mut self) -> Node<'a> {
+    fn parse_const(&mut self) -> Node {
         // TODO: Add condition to consume static here
         //let mut is_static = false;
         //if self.peek().kind == TokenType::Static {
@@ -238,7 +238,7 @@ impl<'a> Parser<'a> {
             info,
         }
     }
-    fn parse_func(&mut self) -> Node<'a> {
+    fn parse_func(&mut self) -> Node {
         let (tok, _) = expect!(self, TokenType::Function);
         let info = Node::info(&tok.unwrap());
         let (bound_op, is_error) = self.parse_ident();
@@ -278,8 +278,8 @@ impl<'a> Parser<'a> {
             info,
         }
     }
-    fn parse_params(&mut self) -> (Vec<BoundVar<'a>>, Option<Node<'a>>) {
-        let mut params: Vec<BoundVar<'a>> = vec![];
+    fn parse_params(&mut self) -> (Vec<BoundVar>, Option<Node>) {
+        let mut params: Vec<BoundVar> = vec![];
         while self.peek().kind != TokenType::CloseParenthese {
             if self.peek().kind == TokenType::EOF {
                 let tok = self.peek();
@@ -315,8 +315,8 @@ impl<'a> Parser<'a> {
         self.next();
         return (params, None);
     }
-    fn parse_args(&mut self) -> (Vec<Box<Node<'a>>>, Option<Node<'a>>) {
-        let mut args: Vec<Box<Node<'a>>> = vec![];
+    fn parse_args(&mut self) -> (Vec<Box<Node>>, Option<Node>) {
+        let mut args: Vec<Box<Node>> = vec![];
         while self.peek().kind != TokenType::CloseParenthese {
             if self.peek().kind == TokenType::EOF {
                 let t = self.peek();
@@ -348,7 +348,7 @@ impl<'a> Parser<'a> {
         self.next();
         (args, None)
     }
-    fn parse_block(&mut self) -> Node<'a> {
+    fn parse_block(&mut self) -> Node {
         self.next();
         let mut stmts = vec![];
         let info = Node::info(self.peek());
@@ -386,7 +386,7 @@ impl<'a> Parser<'a> {
             is_body: false,
         }
     }
-    fn parse_return(&mut self) -> Node<'a> {
+    fn parse_return(&mut self) -> Node {
         let tok = self.next();
         let info = Node::info(&tok);
         if self.peek().kind == SemiColon {
@@ -411,7 +411,7 @@ impl<'a> Parser<'a> {
         let ty = DataType::from_token(self.next().kind);
         ty
     }
-    fn parse_as(&mut self) -> (DataType, Option<Node<'a>>) {
+    fn parse_as(&mut self) -> (DataType, Option<Node>) {
         expect!(self, TokenType::As);
         let k = self.peek().kind;
         if !is_datatype(k) {
@@ -427,7 +427,7 @@ impl<'a> Parser<'a> {
         let ty = DataType::from_token(self.next().kind);
         (ty, None)
     }
-    fn parse_ident(&mut self) -> (Option<BoundVar<'a>>, Option<Node<'a>>) {
+    fn parse_ident(&mut self) -> (Option<BoundVar>, Option<Node>) {
         let (tok_op, is_error) = expect!(self, TokenType::Ident);
         if is_error.is_some() {
             return (None, is_error);
@@ -436,7 +436,7 @@ impl<'a> Parser<'a> {
         let info = Node::info(&tok);
         (Some(BoundVar::new(tok.pointer, None, info)), None)
     }
-    fn parse_expr_ident(&mut self, mut ident_expr: Option<Node<'a>>) -> Node<'a> {
+    fn parse_expr_ident(&mut self, mut ident_expr: Option<Node>) -> Node {
         if ident_expr.is_none() {
             let (ident_op, is_error) = self.parse_ident();
             if is_error.is_some() {
@@ -479,10 +479,10 @@ impl<'a> Parser<'a> {
             }
         }
     }
-    fn parse_expr(&mut self) -> Node<'a> {
+    fn parse_expr(&mut self) -> Node {
         self.parse_expr_from(None)
     }
-    fn parse_expr_from(&mut self, lhs: Option<Node<'a>>) -> Node<'a> {
+    fn parse_expr_from(&mut self, lhs: Option<Node>) -> Node {
         let mut ops: Vec<Token<'a>> = vec![];
         let mut nodes: Vec<Node> = vec![];
         let mut is_ident = false;
@@ -705,7 +705,7 @@ impl<'a> Parser<'a> {
         }
         nodes.pop().unwrap()
     }
-    fn parse_primary(&mut self) -> Node<'a> {
+    fn parse_primary(&mut self) -> Node {
         match self.peek().kind {
             TokenType::IntLiteral | TokenType::FloatLiteral | TokenType::BoolLiteral => {
                 self.parse_literal()
@@ -734,7 +734,7 @@ impl<'a> Parser<'a> {
             _ => syntax_error!(self.peek(), "Unexpected token"),
         }
     }
-    fn parse_literal(&mut self) -> Node<'a> {
+    fn parse_literal(&mut self) -> Node {
         let token = self.next();
         let info = Node::info(&token);
         match token.kind {

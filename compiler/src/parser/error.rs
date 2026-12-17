@@ -1,5 +1,7 @@
 use std::fmt::{Debug, Pointer};
 
+use crate::parser::node::Ident;
+
 #[derive(Clone, Copy)]
 pub struct Span {
     pub col: usize,
@@ -20,15 +22,16 @@ impl Debug for Span {
 }
 
 #[derive(Clone)]
-pub struct ParserError<'a> {
+pub struct ParserError {
     message: String,
     start: Span,
     end: Option<Span>,
-    pub pointer: &'a str,
+    pub pointer: Ident,
 }
 
-impl<'a> ParserError<'a> {
-    pub fn new(message: String, start: Span, pointer: &'a str) -> Self {
+impl ParserError {
+    pub fn new<'a>(message: String, start: Span, pointer: &'a str) -> Self {
+        let pointer = Ident::new(pointer);
         Self {
             message,
             start,
@@ -36,7 +39,8 @@ impl<'a> ParserError<'a> {
             pointer,
         }
     }
-    pub fn new_end(message: String, start: Span, end: Span, pointer: &'a str) -> Self {
+    pub fn new_end<'a>(message: String, start: Span, end: Span, pointer: &'a str) -> Self {
+        let pointer = Ident::new(pointer);
         Self {
             message,
             start,
@@ -45,17 +49,15 @@ impl<'a> ParserError<'a> {
         }
     }
     pub fn from_dt_error(err: DataTypeError) -> Self {
-        let bytes = unsafe { core::slice::from_raw_parts(err.pointer, err.size) };
-        let ptr = unsafe { core::str::from_utf8_unchecked(bytes) };
         Self {
             message: err.message.to_string(),
             start: err.start,
             end: Some(err.end),
-            pointer: ptr,
+            pointer: err.pointer,
         }
     }
     pub fn len(&self) -> usize {
-        self.pointer.encode_utf16().count()
+        self.pointer.utf16_count()
     }
     pub fn message(&self) -> String {
         self.message.clone()
@@ -68,7 +70,7 @@ impl<'a> ParserError<'a> {
     }
 }
 
-impl Debug for ParserError<'_> {
+impl Debug for ParserError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         writeln!(f, "{} \"{}\"", self.message, self.pointer)
     }
@@ -79,31 +81,25 @@ pub struct DataTypeError {
     message: &'static str,
     start: Span,
     end: Span,
-    pointer: *const u8,
-    size: usize,
+    pointer: Ident,
 }
 impl DataTypeError {
     pub fn new<'a>(message: &'static str, start: Span, end: Span, pointer: &'a str) -> Self {
-        let size = size_of_val(pointer);
-        let pointer = pointer.as_ptr();
+        let pointer = Ident::new(pointer);
         Self {
             message,
             start,
             end,
             pointer,
-            size,
         }
     }
     pub fn from_parser_error(err: ParserError) -> Self {
         let message: &'static str = Box::leak(err.message.into_boxed_str());
-        let size = size_of_val(err.pointer);
-        let pointer = err.pointer.as_ptr();
         Self {
             message,
             start: err.start,
             end: err.end.unwrap(),
-            pointer,
-            size,
+            pointer: err.pointer,
         }
     }
 }
