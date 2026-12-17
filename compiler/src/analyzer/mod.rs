@@ -6,11 +6,12 @@ use crate::{
             Scope, ScopeList,
             ScopeRes::{self},
         },
-        symbol::{Symbol, SymbolTable, SymbolType},
+        symbol::{Symbol, SymbolType},
     },
     parser::{
         dt::DataType,
         node::{
+            Ident,
             Node::{self},
             SymbolRef,
         },
@@ -44,14 +45,14 @@ pub fn gen_ident_id(ident: &str) -> u32 {
     id ^ !(whole_chunk)
 }
 
-pub struct Analyzer<'a> {
-    pub scopes: ScopeList<'a>,
-    pub tables: Vec<Rc<RefCell<SymbolTable<'a>>>>,
-    fn_path: Vec<&'a str>,
+pub struct Analyzer {
+    pub scopes: ScopeList,
+    pub tables: Vec<Rc<RefCell<HashMap<u32, Rc<RefCell<Symbol>>>>>>,
+    fn_path: Vec<String>,
 }
-impl<'a> Analyzer<'a> {
+impl Analyzer {
     pub fn new() -> Self {
-        let mut tables: Vec<Rc<RefCell<SymbolTable<'a>>>> = Vec::new();
+        let mut tables: Vec<Rc<RefCell<HashMap<u32, Rc<RefCell<Symbol>>>>>> = Vec::new();
         let global_table = Rc::new(RefCell::new(HashMap::new()));
         tables.push(global_table.clone());
 
@@ -64,7 +65,7 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    pub fn scope_check(&mut self, node: &mut Box<Node<'a>>) -> Option<SymbolType> {
+    pub fn scope_check(&mut self, node: &mut Box<Node>) -> Option<SymbolType> {
         match &mut **node {
             Node::Program { statements, .. } => {
                 let mut ty: Option<SymbolType> = None;
@@ -89,7 +90,7 @@ impl<'a> Analyzer<'a> {
             } => {
                 let immutable = false;
                 let ident = decl.ident;
-                let id = gen_ident_id(ident);
+                let id = gen_ident_id(ident.as_str());
                 let ty = self.scope_check(value);
                 let decl_ty = SymbolType::from_datatype(decl.ty);
                 if ty.is_some() && decl_ty.is_some() && ty != decl_ty {
@@ -104,7 +105,7 @@ impl<'a> Analyzer<'a> {
                         dpanic!(info, "Redeclaration of '{:?}'", decl)
                     }
                     _ => {
-                        decl.r = Some(self.scopes.declare(&ident, ty.clone(), immutable));
+                        decl.r = Some(self.scopes.declare(ident.as_str(), ty.clone(), immutable));
                         decl.ty = DataType::from_symbol(ty);
                     }
                 }
@@ -114,7 +115,7 @@ impl<'a> Analyzer<'a> {
                 decl, info, value, ..
             } => {
                 let ident = decl.ident;
-                let id = gen_ident_id(ident);
+                let id = gen_ident_id(ident.as_str());
                 let ty = &self.scope_check(value);
                 let decl_ty = SymbolType::from_datatype(decl.ty);
                 if ty.is_none() || !ty.as_ref().unwrap().clone().is_initialized() {
@@ -133,14 +134,14 @@ impl<'a> Analyzer<'a> {
                         dpanic!(info, "Redeclaration of '{}'", ident);
                     }
                     _ => {
-                        decl.r = Some(scopes.declare(ident, ty.clone(), true));
+                        decl.r = Some(scopes.declare(ident.as_str(), ty.clone(), true));
                     }
                 }
                 None
             }
             Node::IdentExpr { name, info, r, ty } => {
                 let scope = self.scopes.get();
-                let id = gen_ident_id(name);
+                let id = gen_ident_id(name.as_str());
                 match scope.lookup(&id) {
                     Some(ScopeRes::Local(a)) | Some(ScopeRes::Outer(a)) => {
                         let sym = a.borrow();
@@ -167,7 +168,7 @@ impl<'a> Analyzer<'a> {
             } => {
                 let name: &str;
                 if let Node::IdentExpr { name: _name, .. } = &**ident {
-                    name = _name;
+                    name = _name.as_str();
                 } else {
                     panic!("Unexpected Error: expected identifier got '{:?}'", ident)
                 }
@@ -299,8 +300,8 @@ impl<'a> Analyzer<'a> {
                 info,
                 ..
             } => {
-                let id = gen_ident_id(decl.ident);
-                dprintln!("fun id: {} of {}", id, decl.ident);
+                let id = gen_ident_id(decl.ident.as_str());
+                dprintln!("fun id: {} of {}", id, decl.ident.as_str());
                 let scope = self.scopes.get();
                 match scope.lookup(&id) {
                     Some(ScopeRes::Local(_)) => {
@@ -319,7 +320,7 @@ impl<'a> Analyzer<'a> {
                                 )
                             });
                             _params.push(ty.clone());
-                            let sym = Symbol::new(param.ident, Some(ty), depth);
+                            let sym = Symbol::new(param.ident.as_str(), Some(ty), depth);
                             param.r = Some(SymbolRef {
                                 id: sym.get_id(),
                                 depth,
@@ -337,20 +338,27 @@ impl<'a> Analyzer<'a> {
                             params: _params,
                             ty: Box::new(ret_ty.clone()),
                         };
-                        decl.r = Some(self.scopes.declare(&decl.ident, Some(ty.clone()), true));
+                        decl.r = Some(self.scopes.declare(
+                            decl.ident.as_str(),
+                            Some(ty.clone()),
+                            true,
+                        ));
                         let old;
-                        let mangled = if !self.fn_path.is_empty() || decl.ident.contains("::") {
-                            old = decl.ident;
-                            format!("{}::{}", self.fn_path.join("::"), decl.ident)
-                        } else {
-                            old = decl.ident;
-                            decl.ident.to_string()
-                        };
+                        dprintln!("MANGling");
+                        let mangled =
+                            if !self.fn_path.is_empty() || decl.ident.as_str().contains("::") {
+                                old = decl.ident;
+                                format!("{}::{}", self.fn_path.join("::"), decl.ident)
+                            } else {
+                                old = decl.ident;
+                                decl.ident.to_string()
+                            };
+                        dprintln!("MANGled {}", mangled);
                         let leaked: &'static str = Box::leak(mangled.into_boxed_str());
-                        decl.ident = leaked;
+                        decl.ident = Ident::new(leaked);
                         let local_scope = Box::new(Scope::base(table.clone()));
                         self.scopes.push(local_scope, depth);
-                        self.fn_path.push(old);
+                        self.fn_path.push(String::from(old.as_str()));
                         let actual_ret_ty = match self.scope_check(block) {
                             Some(x) if x.is_literal() => Some(x),
                             None => None,
@@ -380,8 +388,8 @@ impl<'a> Analyzer<'a> {
                 ..
             } => {
                 let mut ty: Option<SymbolType> = None;
-                let last_node: Option<&mut Box<Node<'a>>>;
-                let table: Rc<RefCell<SymbolTable<'a>>>;
+                let last_node: Option<&mut Box<Node>>;
+                let table: Rc<RefCell<HashMap<u32, Rc<RefCell<Symbol>>>>>;
                 if !*is_body {
                     table = Rc::new(RefCell::new(HashMap::new()));
                     *depth = Some(self.tables.len() - 1);
@@ -420,15 +428,17 @@ impl<'a> Analyzer<'a> {
                 let name: &str;
                 let mangled;
                 if let Node::IdentExpr { name: _name, .. } = &mut **ident {
-                    mangled = if !self.fn_path.is_empty() || _name.contains("::") {
+                    let ident_name = _name.into_str();
+                    mangled = if !self.fn_path.is_empty() || ident_name.contains("::") {
                         _name.to_string()
                     } else {
                         format!("{}::{}", self.fn_path.join("::"), _name)
                     };
                     let leaked: &'static str = Box::leak(mangled.into_boxed_str());
-                    name = _name;
-                    *_name = leaked;
-                    dprintln!("ident name: {}", _name);
+                    name = ident_name;
+                    _name.replace(leaked);
+                    dprintln!("DD");
+                    dprintln!("ident name: {}", ident_name);
                     dprintln!("working name: {}", name);
                 } else {
                     dpanic!(

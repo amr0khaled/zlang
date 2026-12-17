@@ -5,7 +5,7 @@ use crate::{
     parser::{Parser, node::Node},
 };
 
-fn run(line: &'_ str) -> Box<Node<'_>> {
+fn run(line: &'_ str) -> Box<Node> {
     let mut parser = Parser::new(line);
     let mut node = Box::new(parser.parse());
 
@@ -13,7 +13,7 @@ fn run(line: &'_ str) -> Box<Node<'_>> {
     analyzer.scope_check(&mut node);
     node
 }
-fn check_ref(node: Box<Node<'_>>) {
+fn check_ref(node: Box<Node>) {
     match *node {
         Node::IdentExpr {
             name, ty, info, r, ..

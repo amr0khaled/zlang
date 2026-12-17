@@ -1,6 +1,9 @@
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
-use crate::{analyzer::gen_ident_id, parser::dt::DataType};
+use crate::{
+    analyzer::gen_ident_id,
+    parser::{dt::DataType, node::Ident},
+};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum SymbolType {
@@ -62,34 +65,34 @@ impl SymbolType {
         }
     }
 }
-pub type SymbolTable<'a> = HashMap<u32, Rc<RefCell<Symbol<'a>>>>;
+pub type SymbolTable = HashMap<u32, Rc<RefCell<Symbol>>>;
 
 #[derive(Debug)]
 #[allow(dead_code)]
-pub struct Symbol<'a> {
+pub struct Symbol {
     id: u32,
-    name: &'a str,
+    name: Ident,
     is_const: bool,
     ty: Option<SymbolType>,
     depth: usize,
 }
 
-impl<'a> Symbol<'a> {
-    pub fn new(name: &'a str, ty: Option<SymbolType>, depth: usize) -> Self {
+impl Symbol {
+    pub fn new<'a>(name: &'a str, ty: Option<SymbolType>, depth: usize) -> Self {
         let id = gen_ident_id(name);
         Self {
             id,
-            name,
+            name: Ident::new(name),
             is_const: false,
             ty,
             depth,
         }
     }
-    pub fn new_const(name: &'a str, ty: SymbolType, depth: usize) -> Self {
+    pub fn new_const<'a>(name: &'a str, ty: SymbolType, depth: usize) -> Self {
         let id = gen_ident_id(name);
         Self {
             id,
-            name,
+            name: Ident::new(name),
             is_const: true,
             ty: Some(ty),
             depth,
@@ -109,5 +112,5 @@ impl<'a> Symbol<'a> {
     }
 }
 
-unsafe impl<'a> Sync for Symbol<'a> {}
-unsafe impl<'a> Send for Symbol<'a> {}
+unsafe impl Sync for Symbol {}
+unsafe impl Send for Symbol {}
