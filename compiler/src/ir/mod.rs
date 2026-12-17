@@ -8,8 +8,8 @@ use rand::distr::{Alphanumeric, SampleString};
 use crate::{ir::types::IrTy, mir::types::body::Fun};
 mod types;
 
-pub struct LlvmIr {
-    fns: Vec<Fun>,
+pub struct LlvmIr<'a> {
+    fns: Vec<Fun<'a>>,
     lines: Vec<String>,
     current: usize,
     width: usize,
@@ -17,8 +17,8 @@ pub struct LlvmIr {
 }
 const INDENT_SIZE: usize = 2;
 
-impl<'a> LlvmIr {
-    pub fn new(fns: Vec<Fun>) -> Self {
+impl<'a> LlvmIr<'a> {
+    pub fn new(fns: Vec<Fun<'a>>) -> Self {
         Self {
             fns,
             lines: vec![String::new()],
@@ -51,7 +51,7 @@ impl<'a> LlvmIr {
         }
         //
     }
-    fn eval_fn(&mut self, fun: &Fun) {
+    fn eval_fn(&mut self, fun: &Fun<'a>) {
         let Fun {
             name: _name,
             body,
