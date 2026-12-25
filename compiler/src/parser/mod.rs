@@ -1,5 +1,6 @@
-use core::panic;
 use std::vec;
+
+use z_common::dformat;
 
 use crate::{
     lexer::{
@@ -8,7 +9,7 @@ use crate::{
     },
     parser::{
         dt::DataType,
-        error::{DataTypeError, ParserError, Span},
+        error::{DataTypeError, ParserError, Range, Span},
         node::{BoundVar, Node, NodeDetails},
         ops::{Operator, get_pred},
     },
@@ -36,7 +37,7 @@ macro_rules! expect {
         let got = $self.next();
         match got.kind {
             x if $fn(x) => got,
-            _ => panic!("Syntax Error: Expected {:#?}, but got {:?}", stringify!($patt), got)
+            _ => syntax_error!("Syntax Error: Expected {:#?}, but got {:?}", stringify!($patt), got)
         }
     };
 }
@@ -84,15 +85,29 @@ impl<'a> Parser<'a> {
         }
         None
     }
-    pub fn expect_fn_or<F: Fn(TokenType) -> bool>(&mut self, fun: F, ty: TokenType) -> Token<'a> {
+    pub fn expect_fn_or<F: Fn(TokenType) -> bool>(
+        &mut self,
+        fun: F,
+        ty: TokenType,
+    ) -> (Option<Token<'a>>, Option<Node>) {
         let got = self.next();
         if fun(got.kind) || ty == got.kind {
-            got
+            (Some(got), None)
         } else {
-            panic!(
-                "Syntax Error: Expected values of function, but got {:?}",
-                got
-            );
+            let info = Node::info(&got);
+            (
+                None,
+                Some(Node::Error {
+                    err: ParserError::new(
+                        dformat!(
+                            "Syntax Error: Expected values of function, but got {:?}",
+                            got
+                        ),
+                        info.range(),
+                        got.pointer,
+                    ),
+                }),
+            )
         }
     }
     pub fn parse(&mut self) -> Node {
@@ -112,7 +127,8 @@ impl<'a> Parser<'a> {
         }
     }
     pub fn parse_statement(&mut self) -> (Node, TokenType, Option<NodeDetails>) {
-        let stmt = match self.peek().kind {
+        let mut info = Node::info(self.peek());
+        let mut stmt = match self.peek().kind {
             // ##### KEYWORDS
             TokenType::Let => self.parse_let(),
             TokenType::Const => self.parse_const(),
@@ -146,10 +162,22 @@ impl<'a> Parser<'a> {
         );
         let t = self.peek();
         let term = if !needs_terminator {
-            _info = Some(Node::info(t));
+            if let range = stmt.get_range()
+                && range.is_some()
+            {
+                *info.end() = range.unwrap().end;
+            }
+            _info = Some(info);
             TokenType::EOL
         } else if t.kind == TokenType::CloseBracket {
-            _info = Some(Node::info(t));
+            if let range = stmt.get_range()
+                && range.is_some()
+            {
+                let end = info.end();
+                *end = range.unwrap().end;
+                (*end).col += 1;
+            }
+            _info = Some(info);
             TokenType::CloseBracket
         } else {
             // dprintln!("WHAT?: {:?}", self.peek().kind);
@@ -163,6 +191,14 @@ impl<'a> Parser<'a> {
                     None,
                 );
             }
+            if let range = stmt.get_range()
+                && range.is_some()
+            {
+                let end = info.end();
+                *end = range.unwrap().end;
+                (*end).col += 1;
+            }
+            _info = Some(info);
             tok.unwrap().clone()
         };
         (stmt, term, _info)
@@ -170,7 +206,7 @@ impl<'a> Parser<'a> {
     fn parse_let(&mut self) -> Node {
         // format!("Line {}: Syntax Error: Expected {:#?}, but got {:#?}", got.line, stringify!($patt), d)
         let (tok, _) = expect!(self, TokenType::Let);
-        let info = Node::info(&tok.unwrap());
+        let mut info = Node::info(&tok.unwrap());
         let (bound_op, is_error) = self.parse_ident();
         if is_error.is_some() {
             return is_error.unwrap();
@@ -186,16 +222,23 @@ impl<'a> Parser<'a> {
             ty = Some(_ty);
         }
         bound.ty = ty;
-        let value;
+        let mut value;
         if self.peek().kind == TokenType::Assign {
             self.next();
             value = self.parse_expr();
             if let Node::Error { .. } = value {
                 return value;
             }
+            if let range = value.get_range()
+                && range.is_some()
+            {
+                let end = range.unwrap().end;
+                *info.end() = end
+            }
         } else {
             value = Node::Empty;
         }
+        bound.info.end().col += bound.ident.utf16_count();
         Node::LetDecl {
             decl: bound,
             value: Box::new(value),
@@ -211,7 +254,7 @@ impl<'a> Parser<'a> {
         //}
         //
         let (tok, _) = expect!(self, TokenType::Const);
-        let info = Node::info(&tok.unwrap());
+        let mut info = Node::info(&tok.unwrap());
         let (bound_op, is_error) = self.parse_ident();
         if is_error.is_some() {
             return is_error.unwrap();
@@ -227,10 +270,17 @@ impl<'a> Parser<'a> {
         if is_error.is_some() {
             return is_error.unwrap();
         }
-        let value = self.parse_expr();
+        let mut value = self.parse_expr();
+        if let range = value.get_range()
+            && range.is_some()
+        {
+            let end = range.unwrap().end;
+            *info.end() = end
+        }
         if let Node::Error { .. } = value {
             return value;
         }
+        bound.info.end().col += bound.ident.utf16_count();
         Node::ConstDecl {
             decl: bound,
             value: Box::new(value),
@@ -240,7 +290,7 @@ impl<'a> Parser<'a> {
     }
     fn parse_func(&mut self) -> Node {
         let (tok, _) = expect!(self, TokenType::Function);
-        let info = Node::info(&tok.unwrap());
+        let mut info = Node::info(&tok.unwrap());
         let (bound_op, is_error) = self.parse_ident();
         if is_error.is_some() {
             return is_error.unwrap();
@@ -267,8 +317,14 @@ impl<'a> Parser<'a> {
         }
         // dprintln!("PEEK BLOCK: {:?}", self.peek().kind);
         let mut block = self.parse_block();
-        if let Node::Block { is_body, .. } = &mut block {
-            *is_body = true
+        if let Node::Block {
+            is_body,
+            info: _info,
+            ..
+        } = &mut block
+        {
+            *is_body = true;
+            *info.end() = *_info.end();
         }
         Node::FunctionDecl {
             decl: bound,
@@ -345,18 +401,26 @@ impl<'a> Parser<'a> {
                 }
             };
         }
-        self.next();
         (args, None)
     }
     fn parse_block(&mut self) -> Node {
-        self.next();
-        let mut stmts = vec![];
-        let info = Node::info(self.peek());
+        let mut ran = Node::info(&self.next()).range();
+        let mut stmts: Vec<Box<Node>> = vec![];
+        let mut info = Node::info(self.peek());
         while self.peek().kind != TokenType::CloseBracket {
             while self.peek().kind == TokenType::EOL {
                 self.next();
             }
             if self.peek().kind == TokenType::CloseBracket {
+                match stmts.iter_mut().last() {
+                    Some(stmt) => match stmt.get_range() {
+                        Some(range) => {
+                            ran.end = range.end;
+                        }
+                        None => {}
+                    },
+                    None => {}
+                }
                 break;
             }
             let (stmt, end, _info) = self.parse_statement();
@@ -378,6 +442,8 @@ impl<'a> Parser<'a> {
         if is_error.is_some() {
             return is_error.unwrap();
         }
+        *info.start() = ran.start;
+        *info.end() = ran.end;
         Node::Block {
             statements: stmts,
             kind: "BlockScope",
@@ -388,11 +454,16 @@ impl<'a> Parser<'a> {
     }
     fn parse_return(&mut self) -> Node {
         let tok = self.next();
-        let info = Node::info(&tok);
+        let mut info = Node::info(&tok);
         if self.peek().kind == SemiColon {
             return syntax_error!(tok, "Unexpected token, Return shall have a expression");
         }
-        let expr = self.parse_expr();
+        let mut expr = self.parse_expr();
+        if let range = expr.get_range()
+            && range.is_some()
+        {
+            *info.end() = range.unwrap().end;
+        }
         Node::ReturnExpr {
             node: Box::new(expr),
             info,
@@ -406,26 +477,55 @@ impl<'a> Parser<'a> {
             let msg = Box::leak(format!("Expected DataType not '{:?}'", k).into_boxed_str());
             let start = Span::new(tok.col, tok.line);
             let end = Span::new(tok.col + tok.pointer.encode_utf16().count(), tok.line);
-            return DataType::Error(DataTypeError::new(msg, start, end, tok.pointer));
+            let range = Range::new(start, end);
+            return DataType::Error(DataTypeError::new(msg, range, tok.pointer));
         }
-        let ty = DataType::from_token(self.next().kind);
-        ty
+        let next_tok = self.next();
+        let (ty, is_error) = DataType::from_token(next_tok.kind);
+        if is_error.is_some() {
+            let info = Node::info(&next_tok);
+            DataType::Error(DataTypeError::new(
+                "Unrecognizable type",
+                info.range(),
+                next_tok.pointer,
+            ))
+        } else {
+            ty
+        }
     }
     fn parse_as(&mut self) -> (DataType, Option<Node>) {
-        expect!(self, TokenType::As);
+        let (t, _) = expect!(self, TokenType::As);
+        let mut info = Node::info(&t.unwrap());
         let k = self.peek().kind;
         if !is_datatype(k) {
             let tok = self.next();
+            let mut _info = Node::info(&tok);
+            let start = _info.start();
+            (*info.end()).col = start.clone().col + tok.pointer.encode_utf16().count();
             return (
                 DataType::Void,
                 Some(syntax_error!(
                     tok,
-                    format!("Expected DataType not '{:?}'", k)
+                    format!("Expected DataType not '{:?}'", k),
+                    info.range()
                 )),
             );
         }
-        let ty = DataType::from_token(self.next().kind);
-        (ty, None)
+        let next_tok = self.next();
+        let (ty, is_error) = DataType::from_token(next_tok.kind);
+        if is_error.is_some() {
+            let info = Node::info(&next_tok);
+            (
+                DataType::Void,
+                Some(syntax_error!(
+                    next_tok,
+                    dformat!("Unrecognizable type"),
+                    info.range()
+                )),
+            )
+        } else {
+            (ty, None)
+        }
     }
     fn parse_ident(&mut self) -> (Option<BoundVar>, Option<Node>) {
         let (tok_op, is_error) = expect!(self, TokenType::Ident);
@@ -433,7 +533,8 @@ impl<'a> Parser<'a> {
             return (None, is_error);
         }
         let tok = tok_op.unwrap();
-        let info = Node::info(&tok);
+        let mut info = Node::info(&tok);
+        info.increase_end(tok.pointer.encode_utf16().count());
         (Some(BoundVar::new(tok.pointer, None, info)), None)
     }
     fn parse_expr_ident(&mut self, mut ident_expr: Option<Node>) -> Node {
@@ -453,8 +554,16 @@ impl<'a> Parser<'a> {
         match self.peek().kind {
             TokenType::OpenParenthese => {
                 let (token, _) = expect!(self, TokenType::OpenParenthese);
-                let info = Node::info(&token.unwrap());
+                let mut _info;
+                if let Some(Node::IdentExpr { info, .. }) = ident_expr {
+                    _info = info
+                } else {
+                    _info = Node::info(&token.unwrap());
+                }
                 let (args, is_error) = self.parse_args();
+                let mut start = Node::info(&self.next()).range().start;
+                start.col += 1;
+                *_info.end() = start;
                 if is_error.is_some() {
                     return is_error.unwrap();
                 }
@@ -463,7 +572,7 @@ impl<'a> Parser<'a> {
                     args,
                     kind: "CallExpr",
                     r: None,
-                    info,
+                    info: _info,
                 }
             }
             x if is_operator(x) => self.parse_expr_from(ident_expr),
@@ -480,7 +589,16 @@ impl<'a> Parser<'a> {
         }
     }
     fn parse_expr(&mut self) -> Node {
-        self.parse_expr_from(None)
+        let mut info = Node::info(self.peek());
+        let mut node = self.parse_expr_from(None);
+        if let range = node.get_range()
+            && range.is_some()
+        {
+            let ran = range.unwrap();
+            *info.end() = ran.end;
+            *ran = info.range();
+        }
+        node
     }
     fn parse_expr_from(&mut self, lhs: Option<Node>) -> Node {
         let mut ops: Vec<Token<'a>> = vec![];
@@ -508,7 +626,7 @@ impl<'a> Parser<'a> {
                 x if is_operator(x) => {
                     let tok = self.next();
                     if is_unary_operator(x) {
-                        let info = Node::info(&tok);
+                        let mut info = Node::info(&tok);
                         let node;
                         let op;
                         if nodes.last().is_none() {
@@ -524,7 +642,13 @@ impl<'a> Parser<'a> {
                                     );
                                 }
                             };
-                            node = Box::new(self.parse_expr());
+                            let mut _node = self.parse_expr();
+                            if let range = _node.get_range()
+                                && range.is_some()
+                            {
+                                *info.end() = range.unwrap().end
+                            }
+                            node = Box::new(_node);
                         } else {
                             // is a postfix
                             op = match tok.kind {
@@ -537,7 +661,13 @@ impl<'a> Parser<'a> {
                                     );
                                 }
                             };
-                            node = Box::new(nodes.pop().unwrap());
+                            let mut _node = nodes.pop().unwrap();
+                            if let range = _node.get_range()
+                                && range.is_some()
+                            {
+                                *info.end() = range.unwrap().end
+                            }
+                            node = Box::new(_node);
                         }
                         nodes.push(Node::UnaryExpr {
                             op,
@@ -552,40 +682,53 @@ impl<'a> Parser<'a> {
                             if get_pred(top.kind) < get_pred(tok.kind) {
                                 break;
                             }
-                            let info = Node::info(top);
+                            let mut info = Node::info(top);
 
-                            let right = if let Some(node) = nodes.pop() {
+                            let mut right = if let Some(node) = nodes.pop() {
                                 Box::new(node)
                             } else {
                                 let op_tok = &tok;
                                 let end = Span::new(op_tok.col, op_tok.line);
                                 let next_tok = self.peek();
                                 let start = Span::new(next_tok.col, next_tok.line);
+                                let range = Range::new(start, end);
                                 Box::new(Node::Error {
                                     err: ParserError::new_end(
                                         format!("Cannot parse expression"),
-                                        start,
-                                        end,
+                                        range,
                                         op_tok.pointer,
                                     ),
                                 })
                             };
-                            let left = if let Some(node) = nodes.pop() {
+                            let mut left = if let Some(node) = nodes.pop() {
                                 Box::new(node)
                             } else {
                                 let op_tok = top;
                                 let end = Span::new(op_tok.col, op_tok.line);
                                 let next_tok = self.peek();
                                 let start = Span::new(next_tok.col, next_tok.line);
+                                let range = Range::new(start, end);
                                 Box::new(Node::Error {
                                     err: ParserError::new_end(
                                         format!("Cannot parse expression"),
-                                        start,
-                                        end,
+                                        range,
                                         op_tok.pointer,
                                     ),
                                 })
                             };
+                            let mut ran = Range::empty();
+                            if let range = left.get_range()
+                                && range.is_some()
+                            {
+                                ran = *range.unwrap();
+                            }
+                            if let range = right.get_range()
+                                && range.is_some()
+                            {
+                                let end = range.unwrap().end;
+                                ran.end = end;
+                                info.set_range(ran)
+                            }
                             let node;
                             if is_assign_operator(top.kind) {
                                 node = Node::AssignStmt {
@@ -656,11 +799,11 @@ impl<'a> Parser<'a> {
                 let end = Span::new(op_tok.col, op_tok.line);
                 let next_tok = self.peek();
                 let start = Span::new(next_tok.col, next_tok.line);
+                let range = Range::new(start, end);
                 Box::new(Node::Error {
                     err: ParserError::new_end(
                         format!("Cannot parse expression"),
-                        start,
-                        end,
+                        range,
                         op_tok.pointer,
                     ),
                 })
@@ -672,11 +815,11 @@ impl<'a> Parser<'a> {
                 let end = Span::new(next_tok.col, next_tok.line);
                 let op_tok = &tok;
                 let start = Span::new(op_tok.col, op_tok.line);
+                let range = Range::new(start, end);
                 Box::new(Node::Error {
                     err: ParserError::new_end(
                         format!("Cannot parse expression"),
-                        start,
-                        end,
+                        range,
                         op_tok.pointer,
                     ),
                 })
@@ -736,7 +879,9 @@ impl<'a> Parser<'a> {
     }
     fn parse_literal(&mut self) -> Node {
         let token = self.next();
-        let info = Node::info(&token);
+        let mut info = Node::info(&token);
+        let counts = token.pointer.encode_utf16().count();
+        info.increase_end(counts);
         match token.kind {
             TokenType::IntLiteral => {
                 let try_v = token.pointer.parse::<i128>();
@@ -878,9 +1023,25 @@ macro_rules! syntax_error {
         let node = $node;
         let info = Node::info(&node);
         let p = node.pointer;
+        let mut range = info.range();
+        let mut end = range.start.clone();
+        end.col += p.encode_utf16().count();
+        range.end = end;
         let err = ParserError::new(
             format!("{} <- Syntax Error: {}", info.log(), $msg),
-            info.span(),
+            range,
+            p,
+        );
+        Node::Error { err }
+    }};
+    ($node:expr, $msg:expr, $range:expr $(,)?) => {{
+        use crate::parser::{error::ParserError, node::Node};
+        let node = $node;
+        let info = Node::info(&node);
+        let p = node.pointer;
+        let err = ParserError::new(
+            format!("{} <- Syntax Error: {}", info.log(), $msg),
+            $range,
             p,
         );
         Node::Error { err }
@@ -912,7 +1073,7 @@ macro_rules! syntax_error {
         // }};
 }
 pub(crate) use syntax_error;
-use z_common::{dpanic, dprintln};
+use z_common::dprintln;
 
 #[cfg(test)]
 pub mod tests;
