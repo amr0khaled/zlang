@@ -1,29 +1,33 @@
-use std::{cell::RefCell, mem, rc::Rc};
+use std::{
+    mem,
+    sync::{Arc, Mutex},
+};
 
 use crate::{
     analyzer::{
+        error::SemaError,
         gen_ident_id,
-        symbol::{Symbol, SymbolTable, SymbolType},
+        symbol::{self, Symbol, SymbolTable, SymbolType},
     },
-    parser::node::SymbolRef,
+    parser::{error::Range, node::SymbolRef},
 };
 #[derive(Debug)]
 pub struct Scope {
-    node: Rc<RefCell<SymbolTable>>,
+    node: SymbolTable,
     parent: Option<Box<Scope>>,
 }
 #[derive(Debug)]
 pub enum ScopeRes {
-    Local(Rc<RefCell<Symbol>>),
-    Outer(Rc<RefCell<Symbol>>),
+    Local(Arc<Mutex<Symbol>>),
+    Outer(Arc<Mutex<Symbol>>),
 }
 
 impl Scope {
-    pub fn base(node: Rc<RefCell<SymbolTable>>) -> Self {
+    pub fn base(node: SymbolTable) -> Self {
         Self { node, parent: None }
     }
     #[allow(dead_code)]
-    pub fn new(node: Rc<RefCell<SymbolTable>>, parent: Box<Scope>) -> Self {
+    pub fn new(node: SymbolTable, parent: Box<Scope>) -> Self {
         Self {
             node,
             parent: Some(parent),
@@ -32,13 +36,13 @@ impl Scope {
     pub fn set_parent(&mut self, parent: Box<Scope>) {
         self.parent = Some(parent);
     }
-    pub fn get(&self) -> Rc<RefCell<SymbolTable>> {
+    pub fn get(&self) -> SymbolTable {
         self.node.clone()
     }
     pub fn lookup(&mut self, id: &u32) -> Option<ScopeRes> {
-        let table = self.node.borrow();
+        let table = self.node.lock().unwrap();
         if let Some(symbol) = table.get(&id) {
-            return Some(ScopeRes::Local(symbol.clone()));
+            return Some(ScopeRes::Local(Arc::clone(symbol)));
         }
         match &mut self.parent {
             Some(parent) => match parent.lookup(&id) {
@@ -55,6 +59,7 @@ impl Scope {
 pub struct ScopeList {
     head: Box<Scope>,
     depths: Vec<usize>,
+    error: Option<SemaError>,
 }
 
 impl ScopeList {
@@ -62,6 +67,7 @@ impl ScopeList {
         Self {
             head: global,
             depths: vec![0],
+            error: None,
         }
     }
     pub fn push(&mut self, scope: Box<Scope>, depth: usize) {
@@ -92,7 +98,14 @@ impl ScopeList {
         if is_const {
             sym = Symbol::new_const(
                 name,
-                ty.unwrap_or_else(|| panic!("Constant shall explicity have type")),
+                ty.unwrap_or_else(|| {
+                    self.error = Some(SemaError::new(
+                        String::from("Constant shall explicity have type"),
+                        Range::empty(),
+                        0 as *const u8,
+                    ));
+                    SymbolType::Uninitialized
+                }),
                 depth,
             );
         } else {
@@ -100,10 +113,16 @@ impl ScopeList {
         }
         self.get()
             .get()
-            .borrow_mut()
-            .insert(id, Rc::new(RefCell::new(sym)));
+            .lock()
+            .unwrap()
+            .insert(id, Arc::new(Mutex::new(sym)));
 
         SymbolRef::new(id, depth)
+    }
+    pub fn get_error(&mut self) -> Option<SemaError> {
+        let err = self.error.clone();
+        self.error = None;
+        err
     }
     #[allow(dead_code)]
     pub fn count_live(&self) -> usize {

@@ -1,11 +1,16 @@
-use std::{cell::RefCell, collections::HashMap, rc::Rc};
+use std::{
+    collections::HashMap,
+    fmt::Debug,
+    hash::Hash,
+    sync::{Arc, Mutex},
+};
 
 use crate::{
     analyzer::gen_ident_id,
     parser::{dt::DataType, node::Ident},
 };
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub enum SymbolType {
     Unsigned8,
     Signed8,
@@ -65,7 +70,55 @@ impl SymbolType {
         }
     }
 }
-pub type SymbolTable = HashMap<u32, Rc<RefCell<Symbol>>>;
+impl Debug for SymbolType {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Unsigned8 => write!(f, "u8"),
+            Self::Signed8 => write!(f, "i8"),
+            Self::Unsigned16 => write!(f, "u16"),
+            Self::Signed16 => write!(f, "i16"),
+            Self::Unsigned32 => write!(f, "u32"),
+            Self::Signed32 => write!(f, "i32"),
+            Self::Unsigned64 => write!(f, "u64"),
+            Self::Signed64 => write!(f, "i64"),
+            Self::Float32 => write!(f, "f32"),
+            Self::Float64 => write!(f, "f64"),
+            Self::Boolean => write!(f, "bool"),
+            Self::Uninitialized => write!(f, "()"),
+            Self::Fn { params, ty } => {
+                write!(
+                    f,
+                    "{:?}",
+                    if ty.is_some() {
+                        ty.clone().unwrap()
+                    } else {
+                        SymbolType::Uninitialized
+                    }
+                )?;
+                let it = params.iter();
+                let len = it.len();
+                if len > 0 {
+                    write!(f, "<-(")?;
+                    for (i, param) in params.iter().enumerate() {
+                        if i == len - 1 {
+                            write!(f, "{:?}", param)?;
+                        } else {
+                            write!(f, "{:?}, ", param)?;
+                        }
+                    }
+                    return write!(f, ")");
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+pub type Key = u32;
+pub type Value = Arc<Mutex<Symbol>>;
+
+type InternalSymbolTable<K, V> = Arc<Mutex<HashMap<K, V>>>;
+pub type SymbolTable = Arc<Mutex<HashMap<Key, Value>>>;
 
 #[derive(Debug)]
 #[allow(dead_code)]
@@ -114,3 +167,61 @@ impl Symbol {
 
 unsafe impl Sync for Symbol {}
 unsafe impl Send for Symbol {}
+
+pub trait Store<K, V> {
+    type K;
+    type V;
+    fn new_map(&mut self) -> (InternalSymbolTable<K, V>, usize);
+    fn get(&self, depth: usize) -> Option<InternalSymbolTable<K, V>>;
+    fn get_value(&self, depth: usize, key: K) -> Option<V>;
+    fn insert_value(&mut self, depth: usize, key: K, value: V);
+    fn push(&mut self, value: InternalSymbolTable<K, V>);
+    fn pop(&mut self) -> Option<InternalSymbolTable<K, V>>;
+    fn len(&self) -> usize;
+}
+
+#[derive(Debug)]
+pub struct SymbolStore<K, V> {
+    vec: Vec<InternalSymbolTable<K, V>>,
+}
+
+impl<K: Eq + Hash, V: Clone> SymbolStore<K, V> {
+    pub fn new() -> Self {
+        Self { vec: vec![] }
+    }
+}
+
+impl<K: Eq + Hash, V: Clone> Store<K, V> for SymbolStore<K, V> {
+    type K = Key;
+    type V = Value;
+    fn new_map(&mut self) -> (InternalSymbolTable<K, V>, usize) {
+        let depth = self.vec.len();
+        let table = Arc::new(Mutex::new(HashMap::<K, V>::new()));
+        self.vec.push(Arc::clone(&table));
+        (table, depth)
+    }
+    fn get(&self, depth: usize) -> Option<InternalSymbolTable<K, V>> {
+        self.vec.get(depth).cloned()
+    }
+    fn get_value(&self, depth: usize, key: K) -> Option<V> {
+        if let Some(table) = self.vec.get(depth) {
+            return table.lock().unwrap().get(&key).cloned();
+        }
+        None
+    }
+    fn insert_value(&mut self, depth: usize, key: K, value: V) {
+        if let Some(table) = self.vec.get(depth) {
+            table.lock().unwrap().insert(key, value);
+        }
+    }
+    fn push(&mut self, value: InternalSymbolTable<K, V>) {
+        self.vec.push(value)
+    }
+    fn pop(&mut self) -> Option<InternalSymbolTable<K, V>> {
+        self.vec.pop()
+    }
+
+    fn len(&self) -> usize {
+        self.vec.len()
+    }
+}

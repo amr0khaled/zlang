@@ -338,6 +338,7 @@ mod types {
         lexer::types::TokenType,
         parser::{
             dt::DataType,
+            error::Range,
             node::{BoundVar, NodeDetails, SymbolRef},
             ops::Operator,
         },
@@ -387,7 +388,7 @@ mod types {
         let node = run(line);
         check_ref(node.clone());
 
-        let info = NodeDetails::new(0, 0, TokenType::EOL);
+        let info = NodeDetails::new(Range::empty(), TokenType::EOL, 0 as *const u8);
         let mut decl = BoundVar::new("x", Some(DataType::Signed32), info);
         decl.r = Some(SymbolRef {
             id: 4294918504,
