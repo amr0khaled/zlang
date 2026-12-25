@@ -1,8 +1,27 @@
-use std::fmt::{Debug, Pointer};
+use std::fmt::Debug;
 
 use crate::parser::node::Ident;
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Range {
+    pub start: Span,
+    pub end: Span,
+}
+
+impl Range {
+    pub fn new(start: Span, end: Span) -> Self {
+        Self { start, end }
+    }
+    pub fn empty() -> Self {
+        let span = Span::new(0, 0);
+        Self {
+            start: span,
+            end: span,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
 pub struct Span {
     pub col: usize,
     pub row: usize,
@@ -16,7 +35,7 @@ impl Span {
 
 impl Debug for Span {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}:{}", self.row, self.col);
+        write!(f, "{}:{}", self.row, self.col)?;
         Ok(())
     }
 }
@@ -24,35 +43,31 @@ impl Debug for Span {
 #[derive(Clone)]
 pub struct ParserError {
     message: String,
-    start: Span,
-    end: Option<Span>,
+    pub range: Range,
     pub pointer: Ident,
 }
 
 impl ParserError {
-    pub fn new<'a>(message: String, start: Span, pointer: &'a str) -> Self {
+    pub fn new<'a>(message: String, range: Range, pointer: &'a str) -> Self {
         let pointer = Ident::new(pointer);
         Self {
             message,
-            start,
-            end: None,
+            range,
             pointer,
         }
     }
-    pub fn new_end<'a>(message: String, start: Span, end: Span, pointer: &'a str) -> Self {
+    pub fn new_end<'a>(message: String, range: Range, pointer: &'a str) -> Self {
         let pointer = Ident::new(pointer);
         Self {
             message,
-            start,
-            end: Some(end),
+            range,
             pointer,
         }
     }
     pub fn from_dt_error(err: DataTypeError) -> Self {
         Self {
             message: err.message.to_string(),
-            start: err.start,
-            end: Some(err.end),
+            range: err.range,
             pointer: err.pointer,
         }
     }
@@ -62,11 +77,8 @@ impl ParserError {
     pub fn message(&self) -> String {
         self.message.clone()
     }
-    pub fn end(&self) -> Option<Span> {
-        self.end.clone()
-    }
-    pub fn start(&self) -> Span {
-        self.start.clone()
+    pub fn range(&self) -> Range {
+        self.range.clone()
     }
 }
 
@@ -79,17 +91,15 @@ impl Debug for ParserError {
 #[derive(Clone, Copy)]
 pub struct DataTypeError {
     message: &'static str,
-    start: Span,
-    end: Span,
+    range: Range,
     pointer: Ident,
 }
 impl DataTypeError {
-    pub fn new<'a>(message: &'static str, start: Span, end: Span, pointer: &'a str) -> Self {
+    pub fn new<'a>(message: &'static str, range: Range, pointer: &'a str) -> Self {
         let pointer = Ident::new(pointer);
         Self {
             message,
-            start,
-            end,
+            range,
             pointer,
         }
     }
@@ -97,8 +107,7 @@ impl DataTypeError {
         let message: &'static str = Box::leak(err.message.into_boxed_str());
         Self {
             message,
-            start: err.start,
-            end: err.end.unwrap(),
+            range: err.range,
             pointer: err.pointer,
         }
     }
@@ -117,7 +126,7 @@ impl Debug for DataTypeError {
         writeln!(
             f,
             "{:?}->{:?} <- Error: {}",
-            self.start, self.end, &self.message
+            self.range.start, self.range.end, &self.message
         );
         Ok(())
     }
