@@ -1,11 +1,11 @@
 use dashmap::DashMap;
-use line_index::{LineCol, LineIndex, TextRange, TextSize, WideEncoding};
+use line_index::{LineCol, LineIndex, TextSize, WideEncoding};
 use std::backtrace::Backtrace;
 use std::collections::{HashMap, HashSet};
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::ops::Range;
-use std::{backtrace, panic};
+use std::panic;
 use tower_lsp::jsonrpc::Result;
 use tower_lsp::lsp_types::{self, *};
 use tower_lsp::{Client, LanguageServer, LspService, Server};
@@ -17,12 +17,8 @@ use zc::{lexer, parser};
 use crate::map_token::map_token_type;
 use zc::analyzer::Analyzer;
 use zc::analyzer::symbol::{self, Store, SymbolStore, SymbolType};
-use zc::lexer::types::TokenType;
-use zc::parser::node::{Node, SymbolRef};
 // Replace these imports with your actual compiler module paths/types
-use zc::{analyzer, lexer, parser};
 
-use crate::map_token::map_token_type;
 use crate::offset_mapping::check_offset_to_node;
 
 /// Cached analysis state for a single open file
@@ -206,15 +202,6 @@ impl LanguageServer for Backend {
             return Ok(None);
         };
 
-        // TODO: Look up `offset` in your cached AST / Sema symbol table.
-        // Placeholder response showing the byte offset under the cursor:
-        Ok(Some(Hover {
-            contents: HoverContents::Markup(MarkupContent {
-                kind: MarkupKind::Markdown,
-                value: format!("Cursor at byte offset `{offset}`"),
-            }),
-            range: None,
-        }));
         let r = check_offset_to_node(
             &doc.ast,
             (pos.line + 1) as usize,
