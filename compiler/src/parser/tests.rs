@@ -5,7 +5,7 @@ use super::*;
 
 #[allow(dead_code)]
 fn clear_info(node: &mut Node) {
-    let blank = NodeDetails::new(0, 0, TokenType::EOL);
+    let blank = NodeDetails::new(Range::empty(), TokenType::EOL, 0 as *const u8);
     match node {
         // leaves: only their own info
         Node::DataType(_) | Node::Dynamic | Node::Empty => {}
@@ -319,7 +319,7 @@ mod declaration_tests {
         let line = "let x = 5;";
         let mut parser = Parser::new(line);
 
-        let info = NodeDetails::new(0, 0, TokenType::EOL);
+        let info = NodeDetails::new(Range::empty(), TokenType::EOL, 0 as *const u8);
         assert_node(
             &Node::Program {
                 statements: Vec::from([Box::new(Node::LetDecl {
@@ -344,7 +344,7 @@ mod declaration_tests {
             let line = format!("let x: {} = 5;", sym);
             let mut parser = Parser::new(&line);
 
-            let info = NodeDetails::new(0, 0, TokenType::EOL);
+            let info = NodeDetails::new(Range::empty(), TokenType::EOL, 0 as *const u8);
             assert_node(
                 &Node::Program {
                     statements: Vec::from([Box::new(Node::LetDecl {
@@ -371,7 +371,7 @@ mod declaration_tests {
             let line = format!("let x = 5 as {};", sym);
             let mut parser = Parser::new(&line);
 
-            let info = NodeDetails::new(0, 0, TokenType::EOL);
+            let info = NodeDetails::new(Range::empty(), TokenType::EOL, 0 as *const u8);
             assert_node(
                 &Node::Program {
                     statements: Vec::from([Box::new(Node::LetDecl {
@@ -396,7 +396,7 @@ mod declaration_tests {
     fn test_let_block() {
         let line = "let x = {5};";
         let mut parser = Parser::new(line);
-        let info = NodeDetails::new(0, 0, TokenType::EOL);
+        let info = NodeDetails::new(Range::empty(), TokenType::EOL, 0 as *const u8);
         assert_node(
             &Node::Program {
                 statements: Vec::from([Box::new(Node::LetDecl {
@@ -429,7 +429,7 @@ mod declaration_tests {
     fn test_let_block_with_return() {
         let line = "let x = {return 5;};";
         let mut parser = Parser::new(line);
-        let info = NodeDetails::new(0, 0, TokenType::EOL);
+        let info = NodeDetails::new(Range::empty(), TokenType::EOL, 0 as *const u8);
         assert_node(
             &Node::Program {
                 statements: Vec::from([Box::new(Node::LetDecl {
@@ -510,7 +510,7 @@ mod operations {
             let line = format!("5 {} 4", sym);
             let mut parser = Parser::new(&line);
 
-            let info = NodeDetails::new(0, 0, TokenType::EOL);
+            let info = NodeDetails::new(Range::empty(), TokenType::EOL, 0 as *const u8);
             assert_node(
                 &Node::Program {
                     statements: Vec::from([Box::new(Node::BinaryExpr {
@@ -548,7 +548,7 @@ a {} b;",
             );
             let mut parser = Parser::new(&line);
 
-            let info = NodeDetails::new(0, 0, TokenType::EOL);
+            let info = NodeDetails::new(Range::empty(), TokenType::EOL, 0 as *const u8);
             assert_node(
                 &Node::Program {
                     statements: Vec::from([
@@ -621,7 +621,7 @@ a {} b;",
             );
             let mut parser = Parser::new(&line);
 
-            let info = NodeDetails::new(0, 0, TokenType::EOL);
+            let info = NodeDetails::new(Range::empty(), TokenType::EOL, 0 as *const u8);
             assert_node(
                 &Node::Program {
                     statements: Vec::from([
@@ -665,7 +665,7 @@ a {} 4;",
             );
             let mut parser = Parser::new(&line);
 
-            let info = NodeDetails::new(0, 0, TokenType::EOL);
+            let info = NodeDetails::new(Range::empty(), TokenType::EOL, 0 as *const u8);
             assert_node(
                 &Node::Program {
                     statements: Vec::from([
@@ -715,7 +715,7 @@ mod functions {
     fn test_function() {
         let line = "fn name(){let x = {return 5;};}";
         let mut parser = Parser::new(line);
-        let info = NodeDetails::new(0, 0, TokenType::EOL);
+        let info = NodeDetails::new(Range::empty(), TokenType::EOL, 0 as *const u8);
         assert_node(
             &Node::Program {
                 statements: Vec::from([Box::new(Node::FunctionDecl {
@@ -759,7 +759,7 @@ mod functions {
     fn test_function2() {
         let line = "fn name(){let x = {return 5;};}";
         let mut parser = Parser::new(line);
-        let info = NodeDetails::new(0, 0, TokenType::EOL);
+        let info = NodeDetails::new(Range::empty(), TokenType::EOL, 0 as *const u8);
         assert_node(
             &Node::Program {
                 statements: Vec::from([Box::new(Node::FunctionDecl {
@@ -804,7 +804,7 @@ mod functions {
     fn test_function3() {
         let line = "fn name{let x = {return 5;};}";
         let mut parser = Parser::new(line);
-        let info = NodeDetails::new(0, 0, TokenType::EOL);
+        let info = NodeDetails::new(Range::empty(), TokenType::EOL, 0 as *const u8);
         assert_node(
             &Node::Program {
                 statements: Vec::from([Box::new(Node::FunctionDecl {
@@ -849,7 +849,7 @@ mod functions {
     fn test_function_call() {
         let line = "name()";
         let mut parser = Parser::new(line);
-        let info = NodeDetails::new(0, 0, TokenType::EOL);
+        let info = NodeDetails::new(Range::empty(), TokenType::EOL, 0 as *const u8);
         assert_node(
             &Node::Program {
                 statements: Vec::from([Box::new(Node::CallExpr {
@@ -873,7 +873,7 @@ mod functions {
     fn test_function_call2() {
         let line = "name()";
         let mut parser = Parser::new(line);
-        let info = NodeDetails::new(0, 0, TokenType::EOL);
+        let info = NodeDetails::new(Range::empty(), TokenType::EOL, 0 as *const u8);
         assert_node(
             &Node::Program {
                 statements: Vec::from([Box::new(Node::CallExpr {
@@ -898,7 +898,7 @@ mod functions {
     fn test_function_call3() {
         let line = "name[)";
         let mut parser = Parser::new(line);
-        let info = NodeDetails::new(0, 0, TokenType::EOL);
+        let info = NodeDetails::new(Range::empty(), TokenType::EOL, 0 as *const u8);
         assert_node(
             &Node::Program {
                 statements: Vec::from([Box::new(Node::CallExpr {
@@ -922,7 +922,7 @@ mod functions {
     fn test_function_call4() {
         let line = "name(1, 2, 3)";
         let mut parser = Parser::new(line);
-        let info = NodeDetails::new(0, 0, TokenType::EOL);
+        let info = NodeDetails::new(Range::empty(), TokenType::EOL, 0 as *const u8);
         assert_node(
             &Node::Program {
                 statements: Vec::from([Box::new(Node::CallExpr {

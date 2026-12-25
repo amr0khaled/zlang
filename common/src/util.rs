@@ -159,3 +159,12 @@ macro_rules! dpanic {
         panic!($($arg)*)
     }}
 }
+#[macro_export]
+macro_rules! dformat {
+    ($inf:ident, $($arg:tt)*) => {{
+        format!("{} <- {:#?}", $inf.log(), format_args!($($arg)*))
+    }};
+    ($($arg:tt)*) => {
+        format!($($arg)*)
+    };
+}

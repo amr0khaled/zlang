@@ -1,8 +1,17 @@
 use std::fmt::Debug;
 
-use crate::{analyzer::symbol::SymbolType, lexer::types::TokenType, parser::error::DataTypeError};
+use z_common::dformat;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+use crate::{
+    analyzer::symbol::SymbolType,
+    lexer::types::TokenType,
+    parser::{
+        error::{DataTypeError, Range},
+        node::Node,
+    },
+};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum DataType {
     Unsigned8,
     Signed8,
@@ -41,20 +50,20 @@ impl DataType {
             _ => None,
         }
     }
-    pub fn from_token(token: TokenType) -> Self {
+    pub fn from_token(token: TokenType) -> (Self, Option<DataTypeError>) {
         match token {
-            TokenType::U8 => Self::Unsigned8,
-            TokenType::U16 => Self::Unsigned16,
-            TokenType::U32 => Self::Unsigned32,
-            TokenType::U64 => Self::Unsigned64,
-            TokenType::I8 => Self::Signed8,
-            TokenType::I16 => Self::Signed16,
-            TokenType::I32 => Self::Signed32,
-            TokenType::I64 => Self::Signed64,
-            TokenType::F32 => Self::Float32,
-            TokenType::F64 => Self::Float64,
-            TokenType::Bool => Self::Boolean,
-            _ => panic!("Syntax error: Expected datatype, got {:?}", token),
+            TokenType::U8 => (Self::Unsigned8, None),
+            TokenType::U16 => (Self::Unsigned16, None),
+            TokenType::U32 => (Self::Unsigned32, None),
+            TokenType::U64 => (Self::Unsigned64, None),
+            TokenType::I8 => (Self::Signed8, None),
+            TokenType::I16 => (Self::Signed16, None),
+            TokenType::I32 => (Self::Signed32, None),
+            TokenType::I64 => (Self::Signed64, None),
+            TokenType::F32 => (Self::Float32, None),
+            TokenType::F64 => (Self::Float64, None),
+            TokenType::Bool => (Self::Boolean, None),
+            _ => (Self::Void, Some(DataTypeError::new("", Range::empty(), ""))),
         }
     }
     //pub fn from_symbol(ty: SymbolType) -> Self {
@@ -103,6 +112,26 @@ impl DataType {
             DataType::Float32 => true,
             DataType::Float64 => true,
             _ => false,
+        }
+    }
+}
+impl Debug for DataType {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Unsigned8 => write!(f, "u8"),
+            Self::Signed8 => write!(f, "i8"),
+            Self::Unsigned16 => write!(f, "u16"),
+            Self::Signed16 => write!(f, "i16"),
+            Self::Unsigned32 => write!(f, "u32"),
+            Self::Signed32 => write!(f, "i32"),
+            Self::Unsigned64 => write!(f, "u64"),
+            Self::Signed64 => write!(f, "i64"),
+            Self::Float32 => write!(f, "f32"),
+            Self::Float64 => write!(f, "f64"),
+            Self::Boolean => write!(f, "bool"),
+            Self::Dynamic => write!(f, "dyn"),
+            Self::Void => write!(f, "()"),
+            Self::Error(arg0) => f.debug_tuple("Error").field(arg0).finish(),
         }
     }
 }

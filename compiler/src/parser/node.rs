@@ -4,27 +4,43 @@ use crate::{
     lexer::{Token, types::TokenType},
     parser::{
         dt::DataType,
-        error::{ParserError, Span},
+        error::{ParserError, Range, Span},
         ops::Operator,
     },
 };
 
 #[derive(Debug, PartialEq, Clone, Copy)]
 pub struct NodeDetails {
-    line: usize,
-    col: usize,
+    range: Range,
     kind: TokenType,
+    ptr: *const u8,
 }
 
 impl NodeDetails {
-    pub fn new(line: usize, col: usize, kind: TokenType) -> Self {
-        Self { line, col, kind }
+    pub fn new(range: Range, kind: TokenType, ptr: *const u8) -> Self {
+        Self { range, kind, ptr }
     }
     pub fn log(&self) -> String {
-        format!("Line {}:{}", self.line, self.col)
+        let Span { row: line, col } = self.range.start;
+        format!("Line {}:{}", line, col)
     }
-    pub fn span(&self) -> Span {
-        Span::new(self.col, self.line)
+    pub fn range(&self) -> Range {
+        self.range
+    }
+    pub fn set_range(&mut self, range: Range) {
+        self.range = range
+    }
+    pub fn increase_end(&mut self, count: usize) {
+        self.range.end.col += count;
+    }
+    pub fn start(&mut self) -> &mut Span {
+        &mut self.range.start
+    }
+    pub fn end(&mut self) -> &mut Span {
+        &mut self.range.end
+    }
+    pub fn ptr(&self) -> *const u8 {
+        self.ptr
     }
 }
 
@@ -93,20 +109,22 @@ impl Display for Ident {
 impl Debug for Ident {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         if f.alternate() {
-            writeln!(f, "Ident {{");
-            writeln!(f, "ptr: {:?}", self.ptr);
-            writeln!(f, "len: {:?}", self.bytes_len);
-            writeln!(f, "count: {:?}", self.count);
-            writeln!(f, "utf16 count: {:?}", self.utf16_count);
-            writeln!(f, "}}");
+            writeln!(f, "Ident {{")?;
+            writeln!(f, "  str: {:#?}", self.as_str())?;
+            writeln!(f, "  ptr: {:#?}", self.ptr)?;
+            writeln!(f, "  len: {:#?}", self.bytes_len)?;
+            writeln!(f, "  count: {:#?}", self.count)?;
+            writeln!(f, "  utf16 count: {:#?}", self.utf16_count)?;
+            write!(f, "}}")?;
             return Ok(());
         }
-        write!(f, "Ident {{");
-        write!(f, "ptr: {:?}, ", self.ptr);
-        write!(f, "len: {:?}, ", self.bytes_len);
-        write!(f, "count: {:?}, ", self.count);
-        write!(f, "utf16 count: {:?}, ", self.utf16_count);
-        writeln!(f, "}}");
+        write!(f, "Ident {{")?;
+        write!(f, "str: {:?}, ", self.as_str())?;
+        write!(f, "ptr: {:?}, ", self.ptr)?;
+        write!(f, "len: {:?}, ", self.bytes_len)?;
+        write!(f, "count: {:?}, ", self.count)?;
+        write!(f, "utf16 count: {:?}, ", self.utf16_count)?;
+        writeln!(f, "}}")?;
         Ok(())
     }
 }
@@ -424,10 +442,13 @@ impl PartialEq for Node {
 
 impl Node {
     pub fn info(token: &Token) -> NodeDetails {
+        let start = Span::new(token.col, token.line);
+        let mut end = start.clone();
+        end.col += token.pointer.encode_utf16().count();
         NodeDetails {
-            line: token.line,
-            col: token.col,
+            range: Range::new(start, end),
             kind: token.kind,
+            ptr: token.pointer.as_ptr(),
         }
     }
     pub fn inf(&self) -> Option<NodeDetails> {
@@ -444,6 +465,26 @@ impl Node {
             Node::ConstDecl { info, .. } => Some(*info),
             Node::ReturnExpr { info, .. } => Some(*info),
             Node::Block { info, .. } => Some(*info),
+            _ => None,
+        }
+    }
+
+    pub fn get_range(&mut self) -> Option<&mut Range> {
+        match self {
+            Node::IntLit { info, .. }
+            | Node::FloatLit { info, .. }
+            | Node::BooleanLit { info, .. }
+            | Node::IdentExpr { info, .. }
+            | Node::UnaryExpr { info, .. }
+            | Node::BinaryExpr { info, .. }
+            | Node::CallExpr { info, .. }
+            | Node::FunctionDecl { info, .. }
+            | Node::LetDecl { info, .. }
+            | Node::AssignStmt { info, .. }
+            | Node::ConstDecl { info, .. }
+            | Node::ReturnExpr { info, .. }
+            | Node::Block { info, .. } => Some(&mut info.range),
+            Node::Error { err } => Some(&mut err.range),
             _ => None,
         }
     }
