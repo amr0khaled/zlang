@@ -15,6 +15,15 @@ use zc::parser::node::{Node, SymbolRef};
 use zc::{lexer, parser};
 
 use crate::map_token::map_token_type;
+use zc::analyzer::Analyzer;
+use zc::analyzer::symbol::{self, Store, SymbolStore, SymbolType};
+use zc::lexer::types::TokenType;
+use zc::parser::node::{Node, SymbolRef};
+// Replace these imports with your actual compiler module paths/types
+use zc::{analyzer, lexer, parser};
+
+use crate::map_token::map_token_type;
+use crate::offset_mapping::check_offset_to_node;
 
 /// Cached analysis state for a single open file
 struct DocumentState {
@@ -25,10 +34,11 @@ struct DocumentState {
     fn_refs: HashMap<(u32, usize), (u32, u32)>,
     // Store your AST / Sema symbol table here so `hover` and `goto_definition`
     // can query it without re-parsing on every mouse move:
-    // ast: Box<parser::node::Node<'a>>,
-    // symbols: sema::SymbolTable,
+    ast: Box<parser::node::Node>,
+    symbols: SymbolStore<symbol::Key, symbol::Value>,
 }
 mod map_token;
+mod offset_mapping;
 
 struct Backend {
     client: Client,
@@ -49,7 +59,9 @@ const LEGEND_MODIFIERS: &[SemanticTokenModifier] = &[SemanticTokenModifier::DECL
 #[tower_lsp::async_trait]
 impl LanguageServer for Backend {
     async fn initialize(&self, _: InitializeParams) -> Result<InitializeResult> {
-        self.client.show_message(MessageType::LOG, "Initializing");
+        self.client
+            .show_message(MessageType::LOG, "Initializing")
+            .await;
         Ok(InitializeResult {
             capabilities: ServerCapabilities {
                 // Editor sends the full file text on open and every edit
@@ -69,7 +81,7 @@ impl LanguageServer for Backend {
                         },
                     ),
                 ),
-                // hover_provider: Some(HoverProviderCapability::Simple(true)),
+                hover_provider: Some(HoverProviderCapability::Simple(true)),
                 // definition_provider: Some(OneOf::Left(true)),
                 ..Default::default()
             },
@@ -115,7 +127,9 @@ impl LanguageServer for Backend {
             let length = token.pointer.chars().count() as u32;
             let line = (token.line as u32).saturating_sub(1);
             let col = (token.col as u32).saturating_sub(1);
-
+            if token.kind == TokenType::Ident {
+                eprintln!("{} {line} {col}: calls: {:?}", token.pointer, doc.fn_calls);
+            }
             let (token_type_op, modifier) = if token.kind == TokenType::Ident {
                 if doc.fn_decls.contains(&(line, col)) {
                     (Some(7), 1)
@@ -200,7 +214,36 @@ impl LanguageServer for Backend {
                 value: format!("Cursor at byte offset `{offset}`"),
             }),
             range: None,
-        }))
+        }));
+        let r = check_offset_to_node(
+            &doc.ast,
+            (pos.line + 1) as usize,
+            (pos.character + 1) as usize,
+        );
+        eprintln!("Get hover ref {:?}", r);
+        if let Some(re) = r {
+            let sym = doc.symbols.get_value(re.depth, re.id);
+            if sym.is_some() {
+                let un_sym = sym.unwrap();
+                let s = un_sym.lock().unwrap();
+                let ty = s.get_type();
+                return Ok(Some(Hover {
+                    contents: HoverContents::Markup(MarkupContent {
+                        kind: MarkupKind::Markdown,
+                        value: format!(
+                            "type: {:?}",
+                            if ty.is_some() {
+                                ty.clone().unwrap()
+                            } else {
+                                SymbolType::Uninitialized
+                            }
+                        ),
+                    }),
+                    range: None,
+                }));
+            }
+        }
+        Ok(None)
     }
     async fn goto_definition(
         &self,
@@ -239,7 +282,8 @@ fn check_ast_for_funs<'a, 'b>(
             }
         }
         Node::FunctionDecl { block, decl, .. } => {
-            let span = decl.info.span();
+            let range = decl.info.range();
+            let span = range.start;
             let line = (span.row as u32).saturating_sub(1);
             let col = (span.col as u32).saturating_sub(1);
             fn_decls.insert((line, col));
@@ -248,9 +292,10 @@ fn check_ast_for_funs<'a, 'b>(
             }
             check_ast_for_funs(block, fn_decls, fn_calls, fn_refs);
         }
-        Node::CallExpr { ident, args, .. } => {
-            if let Node::IdentExpr { info, .. } = **ident {
-                let span = info.span();
+        Node::CallExpr { args, ident, .. } => {
+            if let Node::IdentExpr { info, .. } = &**ident {
+                let range = info.range();
+                let span = range.start;
                 fn_calls.insert((
                     (span.row as u32).saturating_sub(1),
                     (span.col as u32).saturating_sub(1),
@@ -264,7 +309,7 @@ fn check_ast_for_funs<'a, 'b>(
             check_ast_for_funs(left, fn_decls, fn_calls, fn_refs);
             check_ast_for_funs(right, fn_decls, fn_calls, fn_refs);
         }
-        Node::UnaryExpr { node, .. } => {
+        Node::UnaryExpr { node, .. } | Node::ReturnExpr { node, .. } => {
             check_ast_for_funs(node, fn_decls, fn_calls, fn_refs);
         }
         Node::AssignStmt { value, .. }
@@ -318,7 +363,11 @@ impl Backend {
         let mut diagnostics = Vec::new();
         // 1. Run your compiler frontend (adapt signatures to your crate)
         let mut parser = parser::Parser::new(&source);
-        let ast = Box::new(parser.parse());
+        let mut ast = Box::new(parser.parse());
+        let mut analyzer = Analyzer::new();
+        analyzer.scope_check(&mut ast);
+        let sema_errors = analyzer.get_errors();
+        let symbols = analyzer.tables;
         let ast_clone = ast.clone();
         let mut errors = vec![];
         let mut fn_decls = HashSet::new();
@@ -326,13 +375,14 @@ impl Backend {
         let mut fn_refs = HashMap::new();
         check_ast_for_funs(&ast_clone, &mut fn_decls, &mut fn_calls, &mut fn_refs);
         check_ast_for_errors(&ast_clone, &mut errors);
+        let base = source.as_ptr() as usize;
         for n in errors {
             match &**n {
                 Node::Error { err } => {
-                    let base = source.as_ptr() as usize;
                     let token_start_byte = err.pointer.as_ptr() as usize - base;
 
-                    let (start_pos, end_pos) = if let Some(end_span) = err.end() {
+                    let (start_pos, end_pos) = {
+                        let end_span = err.range.end;
                         // Start AFTER the token (excluding `err.pointer` itself)
                         let after_token_byte = token_start_byte + err.pointer.len();
                         let start_lc = line_index.line_col(TextSize::from(after_token_byte as u32));
@@ -345,17 +395,18 @@ impl Backend {
                         let end_pos = utf8_line_col_to_lsp_pos(&line_index, end_lc);
 
                         (start_pos, end_pos)
-                    } else {
-                        // Single-token error: highlight the token itself
-                        let start_lc = line_index.line_col(TextSize::from(token_start_byte as u32));
-                        let end_lc = line_index.line_col(TextSize::from(
-                            (token_start_byte + err.pointer.len()) as u32,
-                        ));
-                        (
-                            utf8_line_col_to_lsp_pos(&line_index, start_lc),
-                            utf8_line_col_to_lsp_pos(&line_index, end_lc),
-                        )
                     };
+                    // else {
+                    //     // Single-token error: highlight the token itself
+                    //     let start_lc = line_index.line_col(TextSize::from(token_start_byte as u32));
+                    //     let end_lc = line_index.line_col(TextSize::from(
+                    //         (token_start_byte + err.pointer.len()) as u32,
+                    //     ));
+                    //     (
+                    //         utf8_line_col_to_lsp_pos(&line_index, start_lc),
+                    //         utf8_line_col_to_lsp_pos(&line_index, end_lc),
+                    //     )
+                    // };
                     eprintln!("IN NODE::ERROR {:?} {:?}", err, start_pos..end_pos);
                     diagnostics.push(Diagnostic {
                         range: lsp_types::Range::new(start_pos, end_pos),
@@ -367,6 +418,33 @@ impl Backend {
                 }
                 _ => {}
             }
+        }
+        for err in sema_errors {
+            let (start_pos, end_pos) = {
+                let end_span = err.range.end;
+                let start_span = err.range.start;
+
+                let start_lc = LineCol {
+                    line: (start_span.row as u32).saturating_sub(1),
+                    col: (start_span.col as u32).saturating_sub(1),
+                };
+                let start_pos = utf8_line_col_to_lsp_pos(&line_index, start_lc);
+
+                let end_lc = LineCol {
+                    line: (end_span.row as u32).saturating_sub(1),
+                    col: (end_span.col as u32).saturating_sub(1),
+                };
+                let end_pos = utf8_line_col_to_lsp_pos(&line_index, end_lc);
+
+                (start_pos, end_pos)
+            };
+            diagnostics.push(Diagnostic {
+                range: lsp_types::Range::new(start_pos, end_pos),
+                severity: Some(DiagnosticSeverity::ERROR),
+                source: Some("z".to_string()),
+                message: err.message,
+                ..Default::default()
+            });
         }
         // let analyzer = Analyzer::new();
         // let d = analyzer.scope_check(&mut ast);
@@ -391,7 +469,8 @@ impl Backend {
                 fn_calls,
                 fn_decls,
                 fn_refs,
-                // ast,
+                ast,
+                symbols,
             },
         );
 
