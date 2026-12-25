@@ -17,8 +17,17 @@ pub struct LlvmIr<'a> {
 }
 const INDENT_SIZE: usize = 2;
 
+<<<<<<< Updated upstream
 impl<'a> LlvmIr<'a> {
     pub fn new(fns: Vec<Fun<'a>>) -> Self {
+=======
+<<<<<<< Updated upstream
+impl<'a> LlvmIr {
+=======
+impl LlvmIr {
+>>>>>>> Stashed changes
+    pub fn new(fns: Vec<Fun>) -> Self {
+>>>>>>> Stashed changes
         Self {
             fns,
             lines: vec![String::new()],

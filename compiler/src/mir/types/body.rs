@@ -1,9 +1,15 @@
-use std::{cell::RefCell, collections::HashMap, fmt::Debug, rc::Rc};
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    fmt::Debug,
+    rc::Rc,
+    sync::{Arc, Mutex},
+};
 
 use z_common::dpanic;
 
 use crate::{
-    analyzer::symbol::SymbolTable,
+    analyzer::symbol::{self, Store, SymbolStore, SymbolTable},
     mir::types::structs::{
         BasicBlock,
         BinOp::{self, Add, Sub},
@@ -28,7 +34,7 @@ impl<'a> Fun {
     pub fn new(
         decl: &BoundVar,
         block: Box<Node>,
-        tables: Rc<RefCell<Vec<Rc<RefCell<SymbolTable>>>>>,
+        tables: Arc<Mutex<SymbolStore<symbol::Key, symbol::Value>>>,
     ) -> Self {
         // dprintln!("Fun: {:?}", decl.ident);
         let (body, sig) = BodyBuilder::new(block, tables, decl.ty);
@@ -42,7 +48,7 @@ impl<'a> Fun {
         decl: &BoundVar,
         args: &Vec<BoundVar>,
         block: Box<Node>,
-        tables: Rc<RefCell<Vec<Rc<RefCell<SymbolTable>>>>>,
+        tables: Arc<Mutex<SymbolStore<symbol::Key, symbol::Value>>>,
     ) -> Self {
         let (body, sig) = BodyBuilder::new_args(block, tables, args, decl.ty);
         // dprintln!("Fun: {:?}", decl.ident);
@@ -113,7 +119,7 @@ pub struct BodyBuilder {
     locals: Vec<LocalDecl>,
     blocks: Vec<BasicBlock>,
     terminator: BlockId,
-    tables: Rc<RefCell<Vec<Rc<RefCell<SymbolTable>>>>>,
+    tables: Arc<Mutex<SymbolStore<symbol::Key, symbol::Value>>>,
     current: BlockId,
     block: Box<Node>,
     sigs: Option<Vec<FnSig>>,
@@ -123,7 +129,7 @@ pub struct BodyBuilder {
 impl<'a> BodyBuilder {
     pub fn new(
         block: Box<Node>,
-        tables: Rc<RefCell<Vec<Rc<RefCell<SymbolTable>>>>>,
+        tables: Arc<Mutex<SymbolStore<symbol::Key, symbol::Value>>>,
         dt: Option<DataType>,
     ) -> (Self, FnSig) {
         (
@@ -150,7 +156,7 @@ impl<'a> BodyBuilder {
     }
     pub fn new_args(
         block: Box<Node>,
-        tables: Rc<RefCell<Vec<Rc<RefCell<SymbolTable>>>>>,
+        tables: Arc<Mutex<SymbolStore<symbol::Key, symbol::Value>>>,
         args: &Vec<BoundVar>,
         dt: Option<DataType>,
     ) -> (Self, FnSig) {
@@ -321,11 +327,13 @@ impl<'a> BodyBuilder {
                     } else {
                         Some(String::from(name.as_str()))
                     };
-                    match self.eval_oper(value) {
+                    match self.eval(value) {
                         n => {
-                            let id = self.bind(sym, ty, _name);
-                            let stmt = Statement::Assign(Operand::Ref(id), Rvalue::Use(n));
-                            self.get_block().stmts.push(stmt);
+                            if n.is_some() {
+                                let id = self.bind(sym, ty, _name);
+                                let stmt = Statement::Assign(Operand::Ref(id), n.unwrap());
+                                self.get_block().stmts.push(stmt);
+                            }
                         }
                     }
                 }
@@ -493,13 +501,14 @@ impl<'a> BodyBuilder {
         Constant::new(lit, ty)
     }
     fn lookup(&mut self, id: &u32, depth: &usize) -> (SymbolRef, Ty) {
-        let tables = self.tables.borrow();
+        let tables = self.tables.lock().unwrap();
         let table = match tables.get(depth.clone()) {
-            Some(table) => table.borrow(),
+            Some(table) => table.clone(),
             None => dpanic!("Unexpected error. This table doesn't exist"),
         };
-        let sym = match table.get(&id) {
-            Some(s) => s.borrow(),
+        let cp_table = table.lock().unwrap();
+        let sym = match cp_table.get(&id) {
+            Some(s) => s.lock().unwrap(),
             None => {
                 dpanic!(
                     "Unexpected error. The symbol doesn't exist\nid: {}, depth: {}\nTable: {:#?}",

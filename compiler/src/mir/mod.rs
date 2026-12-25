@@ -1,7 +1,11 @@
-use std::{cell::RefCell, collections::HashMap, fmt::Debug, rc::Rc};
+use std::{
+    collections::HashMap,
+    fmt::Debug,
+    sync::{Arc, Mutex},
+};
 
 use crate::{
-    analyzer::symbol::SymbolTable,
+    analyzer::symbol::{self, SymbolStore},
     lexer::types::TokenType,
     mir::types::{
         body::Fun,
@@ -9,10 +13,10 @@ use crate::{
     },
     parser::{
         dt::DataType,
-        node::{BoundVar, Node, NodeDetails, SymbolRef},
+        error::Range,
+        node::{BoundVar, Ident, Node, NodeDetails, SymbolRef},
     },
 };
-use z_common::dprintln;
 
 pub mod types;
 
@@ -96,7 +100,7 @@ impl<'a> Mir {
             let mut decl = BoundVar::new(
                 "__global",
                 Some(DataType::Void),
-                NodeDetails::new(0, 0, TokenType::Function),
+                NodeDetails::new(Range::empty(), TokenType::Function, Ident::new("").as_ptr()),
             );
             decl.r = Some(SymbolRef { id: 0, depth: 0 });
             let global_fun = Node::FunctionDecl {
@@ -105,12 +109,20 @@ impl<'a> Mir {
                 block: Box::new(Node::Block {
                     statements: global_exprs,
                     kind: "",
-                    info: NodeDetails::new(0, 0, TokenType::OpenBracket),
+                    info: NodeDetails::new(
+                        Range::empty(),
+                        TokenType::OpenBracket,
+                        Ident::new("").as_ptr(),
+                    ),
                     depth: None,
                     is_body: true,
                 }),
                 kind: "",
-                info: NodeDetails::new(0, 0, TokenType::Function),
+                info: NodeDetails::new(
+                    Range::empty(),
+                    TokenType::Function,
+                    Ident::new("").as_ptr(),
+                ),
             };
             let name = String::from("__global");
             self.order.push(name.clone());
@@ -118,8 +130,8 @@ impl<'a> Mir {
         }
         flat
     }
-    pub fn build(&mut self, node: &mut Box<Node>, tables: Vec<Rc<RefCell<SymbolTable>>>) {
-        let mutual_tables = Rc::new(RefCell::new(tables));
+    pub fn build(&mut self, node: &mut Box<Node>, tables: SymbolStore<symbol::Key, symbol::Value>) {
+        let mutual_tables = Arc::new(Mutex::new(tables));
         let mut fns;
         {
             fns = self.flatten_fns(node)
@@ -137,9 +149,9 @@ impl<'a> Mir {
                 } = fun
                 {
                     if params.len() <= 0 {
-                        _fun = Fun::new(&decl, block, Rc::clone(&mutual_tables));
+                        _fun = Fun::new(&decl, block, Arc::clone(&mutual_tables));
                     } else {
-                        _fun = Fun::new_args(&decl, &params, block, Rc::clone(&mutual_tables));
+                        _fun = Fun::new_args(&decl, &params, block, Arc::clone(&mutual_tables));
                     }
                     // signatures.borrow_mut().push(_fun.sig.clone());
                     self.fns_sig.push(_fun.sig.clone());
