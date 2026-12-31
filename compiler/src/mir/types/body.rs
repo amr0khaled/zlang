@@ -191,6 +191,7 @@ impl<'a> BodyBuilder {
             // dprintln!("Root node: {:#?}", node);
             self.eval(&mut node);
         }
+        self.blocks.sort_by(|a, b| a.index.cmp(&b.index))
     }
     fn eval(&mut self, node: &mut Box<Node>) -> Option<Rvalue> {
         // dprintln!("eval {:#?}", node);
@@ -573,6 +574,15 @@ impl<'a> BodyBuilder {
             index: local,
         });
         local
+    }
+    pub fn get_locals(&self) -> &Vec<LocalDecl> {
+        &self.locals
+    }
+    pub fn get_blocks(&self) -> &Vec<BasicBlock> {
+        &self.blocks
+    }
+    pub fn get_terminator(&self) -> usize {
+        self.terminator
     }
 }
 
